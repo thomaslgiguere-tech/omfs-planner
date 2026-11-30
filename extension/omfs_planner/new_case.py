@@ -1,7 +1,11 @@
-"""Nouveau cas: one CBCT (DICOM) and the two intraoral scans are enough to start; everything else follows.
+"""Nouveau cas: one CBCT is enough to start; the intraoral scans are optional and can come later.
+
+The CBCT is a single file (one slice of a DICOM series, a whole volume in one DICOM file, a .nrrd / .nii) or a
+DICOM folder (surgeon, 2026-11-30: no folder required, no scans required).
 
 What "Démarrer" does, in order (surgeon, 2026-11-21: a streamlined start instead of three separate entries):
-1. The two scan STLs are imported (raw coordinates, role Scan), named "Scan du haut" / "Scan du bas".
+1. The scan STLs given, if any, are imported (raw coordinates, role Scan), named "Scan du haut" / "Scan du bas".
+   "Importer les scans" adds them later without restarting the segmentation.
 2. The AI segmentation (segmentation/segment.py, DentalSegmentator) starts in the background on the CBCT: Blender
    stays usable, the panel shows the elapsed time and the last line of its log. A segmentation already made for
    this CBCT (<folder>_probabilites.nrrd next to it) is reused instead (20-30 min saved in precise mode).
@@ -96,18 +100,41 @@ def segmentation_result(cbct):
     return folder.parent / f"{folder.name}_probabilites.nrrd"
 
 
+def scan_problems(case):
+    """The scans are optional (surgeon, 2026-11-30): an empty field is fine, a wrong path or format is not."""
+    problems = []
+    for label, path in (("du haut", case.upper_file), ("du bas", case.lower_file)):
+        path = clean(path)
+        if path is None:
+            continue
+        if not path.is_file():
+            problems.append(f"Scan {label} introuvable : {path.name}")
+        elif path.suffix.lower() not in mesh_io.IMPORTERS:
+            problems.append(f"Scan {label} : format non pris en charge ({path.suffix})")
+    return problems
+
+
 def input_problems(case):
     problems = []
     cbct = clean(case.cbct)
     if cbct is None or not cbct.exists():
-        problems.append("Choisissez le dossier DICOM du CBCT")
-    for label, path in (("du haut", case.upper_file), ("du bas", case.lower_file)):
-        path = clean(path)
-        if path is None or not path.is_file():
-            problems.append(f"Choisissez le scan {label} (STL, OBJ ou PLY)")
-        elif path.suffix.lower() not in mesh_io.IMPORTERS:
-            problems.append(f"Scan {label} : format non pris en charge ({path.suffix})")
-    return problems
+        problems.append("Choisissez le CBCT (un fichier DICOM, un dossier DICOM ou un .nrrd / .nii)")
+    return problems + scan_problems(case)
+
+
+def scans_to_import(case):
+    """[(arch_id, path)] of the scan fields that are filled."""
+    return [(arch_id, clean(path)) for arch_id, path in (('UPPER', case.upper_file), ('LOWER', case.lower_file))
+            if clean(path) is not None]
+
+
+def missing_scans(scene):
+    """The filled scan fields whose arch has no scan in the plan yet ("Importer les scans" never replaces a scan
+    already there, which may be registered: delete it first, or use Démarrer)."""
+    case = scene.omfs_case
+    present = {arch_id for arch_id, obj in (('UPPER', case.upper), ('LOWER', case.lower))
+               if obj is not None and obj.name in scene.objects}
+    return [(arch_id, path) for arch_id, path in scans_to_import(case) if arch_id not in present]
 
 
 def import_scan(scene, path, arch_id):
@@ -308,24 +335,29 @@ def _slices_ready():
 
 # --- After the Segmentation workspace's import ----------------------------------------------------
 
+def assign_partners(scene, scan, arch_id, objects):
+    """A scan's registration partners: the CBCT teeth and bone of its arch (by structure name), then whatever
+    registration.default_partners finds for the fields still empty."""
+    by_name = {}
+    for obj in objects:
+        by_name.setdefault(obj.name.split(".")[0], obj)
+    teeth, bone = (by_name.get(name) for name in PARTNERS[arch_id])
+    props = scan.omfs_reg
+    if teeth is not None:
+        props.target = teeth
+    if bone is not None:
+        props.bone = bone
+    # From the Segmentation scene the plan must be the context scene for the role checks.
+    with bpy.context.temp_override(scene=scene):
+        registration.default_partners(scene, scan)
+
+
 def structures_imported(scene, made):
     """Called by "Valider et importer": each scan of the new case gets its CBCT teeth and bone."""
     case = scene.omfs_case
-    by_name = {}
-    for obj in made:
-        by_name.setdefault(obj.name.split(".")[0], obj)
     for arch_id, scan in (('UPPER', case.upper), ('LOWER', case.lower)):
-        if scan is None or scan.name not in scene.objects:
-            continue
-        teeth, bone = (by_name.get(name) for name in PARTNERS[arch_id])
-        props = scan.omfs_reg
-        if teeth is not None:
-            props.target = teeth
-        if bone is not None:
-            props.bone = bone
-        # The click came from the Segmentation scene: the plan must be the context scene for the role checks.
-        with bpy.context.temp_override(scene=scene):
-            registration.default_partners(scene, scan)   # fills whatever is still empty
+        if scan is not None and scan.name in scene.objects:
+            assign_partners(scene, scan, arch_id, made)
     if case.status in {'READY', 'RUNNING', 'NONE'}:
         case.status = 'IMPORTED'
 
@@ -338,19 +370,21 @@ def next_steps(scene):
     case = scene.omfs_case
     scans = [s for s in (case.upper, case.lower) if s is not None and s.name in scene.objects]
     has_bone = any(o.type == 'MESH' and o.omfs.role == 'BONE' for o in scene.objects)
-    return [
-        (len(scans) == 2, "Scans importés"),
-        (has_bone, "Segmentation vérifiée et importée (os, dents, canal)"),
-        (bool(scans) and all(s.omfs_reg.frozen for s in scans), "Recalage des scans : panneau Teeth Registration"),
-        (reference_frame.find_frame(scene) is not None, "Repères et référentiel : panneaux Landmarks, Reference Frame"),
-    ]
+    steps = [(bool(scans), f"Scans importés : {len(scans)} sur 2 (facultatifs, ajoutables plus tard)"),
+             (has_bone, "Segmentation vérifiée et importée (os, dents, canal)")]
+    if scans:
+        steps.append((all(s.omfs_reg.frozen for s in scans), "Recalage des scans : panneau Teeth Registration"))
+    steps.append((reference_frame.find_frame(scene) is not None,
+                  "Repères et référentiel : panneaux Landmarks, Reference Frame"))
+    return steps
 
 
 # --- Operators and properties ---------------------------------------------------------------------
 
 class OMFS_OT_new_case(bpy.types.Operator):
-    """Démarrer le cas : importe les deux scans, lance la segmentation du CBCT en arrière-plan (ou reprend celle
-    déjà faite à côté du CBCT) et ouvre le CBCT en coupes. Blender reste utilisable pendant la segmentation"""
+    """Démarrer le cas : importe les scans donnés (facultatifs), lance la segmentation du CBCT en arrière-plan (ou
+    reprend celle déjà faite à côté du CBCT) et ouvre le CBCT en coupes. Blender reste utilisable pendant la
+    segmentation"""
     bl_idname = "omfs.new_case"
     bl_label = "Démarrer"
     bl_options = {'REGISTER', 'UNDO'}
@@ -375,8 +409,7 @@ class OMFS_OT_new_case(bpy.types.Operator):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
 
-        upper = import_scan(scene, clean(case.upper_file), 'UPPER')
-        lower = import_scan(scene, clean(case.lower_file), 'LOWER')
+        imported = [import_scan(scene, path, arch_id) for arch_id, path in scans_to_import(case)]
         scene_setup.setup_scene(context)
         scene_setup.frame_all(context)
         if not bpy.app.background:
@@ -391,7 +424,56 @@ class OMFS_OT_new_case(bpy.types.Operator):
         else:
             start_segmentation(scene, cbct, case.mode == 'PRECISE')
             what = f"segmentation lancée ({'précis' if case.mode == 'PRECISE' else 'rapide'})"
-        self.report({'INFO'}, f"{upper.name} et {lower.name} importés ; {what}")
+        scans = " et ".join(obj.name for obj in imported) + " importé(s)" if imported else "CBCT seul"
+        self.report({'INFO'}, f"{scans} ; {what}")
+        return {'FINISHED'}
+
+
+class OMFS_OT_case_import_scans(bpy.types.Operator):
+    """Importer les scans remplis sans relancer la segmentation. Si la segmentation est déjà importée, chaque scan
+    reçoit aussitôt ses partenaires de recalage (dents et os de son arcade)"""
+    bl_idname = "omfs.case_import_scans"
+    bl_label = "Importer les scans"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(missing_scans(context.scene))
+
+    def execute(self, context):
+        scene = context.scene
+        problems = scan_problems(scene.omfs_case)
+        if problems:
+            self.report({'ERROR'}, " ; ".join(problems))
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        imported = []
+        for arch_id, path in missing_scans(scene):
+            scan = import_scan(scene, path, arch_id)
+            assign_partners(scene, scan, arch_id, scene.objects)
+            imported.append(scan.name)
+        scene_setup.setup_scene(context)
+        self.report({'INFO'}, " et ".join(imported) + " importé(s)")
+        return {'FINISHED'}
+
+
+class OMFS_OT_case_cbct_folder(bpy.types.Operator):
+    """Choisir un dossier DICOM comme CBCT (le champ, lui, prend un fichier)"""
+    bl_idname = "omfs.case_cbct_folder"
+    bl_label = "Dossier DICOM"
+
+    directory: bpy.props.StringProperty(subtype='DIR_PATH')
+    filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        if not self.directory:
+            return {'CANCELLED'}
+        context.scene.omfs_case.cbct = self.directory
         return {'FINISHED'}
 
 
@@ -439,12 +521,16 @@ def _poll_scan(props, obj):
 
 
 class OMFS_CaseProperties(bpy.types.PropertyGroup):
-    cbct: bpy.props.StringProperty(name="CBCT", subtype='DIR_PATH',
-                                   description="Dossier DICOM du CBCT (ou un .dcm de la série, ou un .nrrd / .nii)")
+    cbct: bpy.props.StringProperty(name="CBCT", subtype='FILE_PATH',
+                                   description="Un fichier DICOM du CBCT (une coupe de la série, ou le volume entier "
+                                               "en un seul fichier), un .nrrd / .nii, ou un dossier DICOM (bouton "
+                                               "dossier à côté)")
     upper_file: bpy.props.StringProperty(name="Scan du haut", subtype='FILE_PATH',
-                                         description="Empreinte optique de l'arcade du haut (STL, OBJ, PLY)")
+                                         description="Facultatif : empreinte optique de l'arcade du haut (STL, OBJ, "
+                                                     "PLY). Peut être ajoutée plus tard (Importer les scans)")
     lower_file: bpy.props.StringProperty(name="Scan du bas", subtype='FILE_PATH',
-                                         description="Empreinte optique de l'arcade du bas (STL, OBJ, PLY)")
+                                         description="Facultatif : empreinte optique de l'arcade du bas (STL, OBJ, "
+                                                     "PLY). Peut être ajoutée plus tard (Importer les scans)")
     mode: bpy.props.EnumProperty(
         name="Segmentation", default=params.CASE_SEGMENTATION_MODE,
         items=(('PRECISE', "Précis", "Le volume vu 8 fois en miroir : ~20-30 min (M5 Pro). Le plus sûr sur un "
@@ -467,8 +553,8 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     slices_message: bpy.props.StringProperty()
 
 
-classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_cancel, OMFS_OT_case_open_segmentation,
-           OMFS_OT_case_arches)
+classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_cbct_folder,
+           OMFS_OT_case_cancel, OMFS_OT_case_open_segmentation, OMFS_OT_case_arches)
 
 
 def register():

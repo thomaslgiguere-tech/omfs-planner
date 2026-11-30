@@ -227,7 +227,11 @@ def draw_new_case(context, layout):
     box = layout.box()
     box.label(text="Nouveau cas", icon='FILE_NEW')
     col = box.column(align=True)
-    col.prop(case, "cbct", text="CBCT")
+    row = col.row(align=True)
+    row.prop(case, "cbct", text="CBCT")
+    row.operator("omfs.case_cbct_folder", text="", icon='FILE_FOLDER')
+    col.separator()
+    col.label(text="Scans des arcades (facultatifs)")
     col.prop(case, "upper_file", text="Haut")
     col.prop(case, "lower_file", text="Bas")
     cbct = new_case.clean(case.cbct)
@@ -254,8 +258,10 @@ def draw_new_case(context, layout):
     row.scale_y = 1.5
     row.enabled = not new_case.running()
     row.operator("omfs.new_case", icon='PLAY')
+    if case.status != 'NONE' and new_case.missing_scans(context.scene):
+        box.operator("omfs.case_import_scans", icon='IMPORT')
 
-    if case.status == 'NONE' and not case.upper:
+    if case.status == 'NONE' and not case.upper and not case.lower:
         return
     status = box.column()
     if new_case.running():

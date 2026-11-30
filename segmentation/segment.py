@@ -64,6 +64,20 @@ def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def read_single_file(path: Path):
+    """Un fichier DICOM qui contient tout le volume. Sortie nommée comme pour une série (d'après son dossier, à côté
+    de ce dossier) : l'extension (new_case.segmentation_result) la retrouve sans avoir à lire le fichier."""
+    try:
+        image = sitk.ReadImage(str(path))
+    except RuntimeError as error:
+        raise RuntimeError(f"{path.name} : fichier illisible comme DICOM ({error})") from None
+    if image.GetDimension() < 3 or image.GetSize()[2] < 2:
+        raise RuntimeError(f"{path.name} est une seule coupe et ses voisines ne sont pas dans son dossier : "
+                           "choisissez le dossier de la série DICOM")
+    log(f"DICOM en un seul fichier : {image.GetSize()[2]} coupes")
+    return image, path.parent.name, path.parent.parent
+
+
 def read_input(path: Path):
     """Retourne (image SimpleITK, nom de base, dossier de sortie)."""
     name = path.name
@@ -83,15 +97,17 @@ def read_input(path: Path):
         if files_by_series and path.is_dir() and sub == folder:
             break
     series_ids = list(files_by_series)
-    if not series_ids:
-        raise RuntimeError(f"Aucune série DICOM trouvée dans {folder} ni ses sous-dossiers")
-
     if path.is_file():
-        # Fichier .dcm déposé : on prend la série qui le contient
+        # Fichier DICOM choisi : on prend la série qui le contient
         chosen = next((sid for sid, files in files_by_series.items()
                        if str(path) in files), None)
+        if chosen is None or len(files_by_series[chosen]) == 1:
+            # Seul de sa série : tout le volume dans un seul fichier (DICOM multiframe, export de certains CBCT)
+            return read_single_file(path)
     else:
         chosen = None
+    if not series_ids:
+        raise RuntimeError(f"Aucune série DICOM trouvée dans {folder} ni ses sous-dossiers")
     if chosen is None:
         chosen = max(files_by_series, key=lambda sid: len(files_by_series[sid]))
     files = files_by_series[chosen]

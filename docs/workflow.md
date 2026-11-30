@@ -33,15 +33,19 @@ Naming used below (matches the object roles in code):
 
 ## Step 1. Import STL meshes
 
-### Nouveau cas: one CBCT + two scans (surgeon, 2026-11-21)
+### Nouveau cas: one CBCT, scans optional (surgeon, 2026-11-21; CBCT alone 2026-11-30)
 
-The streamlined start (OMFS tab > Case > Nouveau cas): only three inputs, the rest follows.
+The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough, the rest follows.
 
-- Inputs: the CBCT's DICOM folder (or one .dcm of the series, or a .nrrd / .nii), the upper and the lower
-  intraoral scans (STL, OBJ or PLY). Segmentation mode: Précis (default, ~20-30 min on the M5 Pro, safest on a
-  coarse scan) or Rapide (~3-5 min).
+- Inputs: the CBCT as **one file** (any .dcm of the series, a whole volume exported as a single DICOM file, or a
+  .nrrd / .nii) or as a DICOM folder (folder button next to the field). The upper and lower intraoral scans
+  (STL, OBJ or PLY) are **optional**: the segmentation and the workflow start without them, and "Importer les
+  scans" adds them later (without restarting the segmentation, never replacing a scan already there).
+  Segmentation mode: Précis (default, ~20-30 min on the M5 Pro, safest on a coarse scan) or Rapide (~3-5 min).
+- A DICOM file alone in its folder is read as a whole volume (multiframe); a single slice without its series
+  is refused with a clear message ("choisissez le dossier de la série").
 - "Démarrer":
-  1. the two scans are imported (raw coordinates, role Scan), named "Scan du haut" and "Scan du bas";
+  1. the scans given, if any, are imported (raw coordinates, role Scan), named "Scan du haut" and "Scan du bas";
   2. the AI segmentation (DentalSegmentator, segmentation/segment.py) runs in the background, Blender stays
      usable; the panel shows the elapsed time and the log's last line. If a segmentation of this CBCT already
      sits next to it (`<folder>_probabilites.nrrd`), it is reused (checkbox), nothing recomputed;
@@ -49,9 +53,9 @@ The streamlined start (OMFS tab > Case > Nouveau cas): only three inputs, the re
   4. when the segmentation is ready (macOS notification), the Segmentation workspace opens: check the pieces,
      correct, "Valider et importer". The slices then show the AI surfaces as contours on the gray image;
   5. on import, each scan gets its registration partners (upper scan: "Dents du haut" + "Maxillaire"; lower:
-     "Dents du bas" + "Mandibule").
-- The Case panel then ticks the next steps: scans imported, segmentation imported, scans registered (Teeth
-  Registration), landmarks and reference frame. In Assise de l'occlusion, one button takes the two scans of
+     "Dents du bas" + "Mandibule"). A scan imported later gets them at once.
+- The Case panel then ticks the next steps: scans imported (n of 2, optional), segmentation imported, scans
+  registered (Teeth Registration, shown once there is a scan), landmarks and reference frame. In Assise de l'occlusion, one button takes the two scans of
   the case as the upper and lower arches.
 - The segmentation keeps running if Blender closes (own process); its result is picked up by the next
   "Démarrer". Paths of the external tools (Python with SimpleITK / nnU-Net, segmentation folder with the model)

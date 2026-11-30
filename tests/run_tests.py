@@ -3205,6 +3205,59 @@ def test_new_case_streamlined():
     case.status = 'NONE'
 
 
+def test_new_case_cbct_alone():
+    """Nouveau cas with the CBCT alone (a file, no folder needed, no scans): Démarrer works; a scan added later
+    with "Importer les scans" gets its partners without restarting the segmentation, and never replaces a scan
+    already there. A wrong scan path is refused."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    case.cbct = case.upper_file = case.lower_file = ""
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        make_test_case.main(folder / "meshes")
+        scans = sorted((folder / "meshes").glob("*scan*.*"))
+        (folder / "synthetic").mkdir()
+        cbct = folder / "synthetic" / "IM0001.dcm"          # one DICOM file chosen, not the folder
+        cbct.write_bytes(b"")
+        result, _data, _d, _o = synthetic_segmentation(folder)
+        assert new_case.segmentation_result(cbct) == result, "a file of the series: same result as its folder"
+        case.cbct = str(cbct)
+        case.open_slices, case.reuse = False, True
+        assert not new_case.input_problems(case), new_case.input_problems(case)
+        case.upper_file = str(folder / "absent.stl")
+        assert any("introuvable" in p for p in new_case.input_problems(case)), "a wrong scan path is refused"
+        case.upper_file = ""
+        bpy.ops.omfs.new_case()
+        assert not any(o.name.startswith("Scan du") for o in plan.objects), "CBCT alone: no scan"
+        assert case.status == 'READY'
+        with bpy.context.temp_override(scene=plan):
+            bpy.ops.omfs.volume_import()
+        assert case.status == 'IMPORTED'
+        steps = new_case.next_steps(plan)
+        assert not steps[0][0] and steps[1][0] and len(steps) == 3, steps      # no registration step yet
+
+        assert not bpy.types.OMFS_OT_case_import_scans.poll(bpy.context), "nothing to import"
+        case.upper_file = str(scans[0])
+        with bpy.context.temp_override(scene=plan):
+            bpy.ops.omfs.case_import_scans()
+        upper = plan.objects.get("Scan du haut")
+        assert upper is not None and case.upper == upper and upper.omfs.role == 'SCAN'
+        assert upper.omfs_reg.bone.name == "Maxillaire"        # (the synthetic segmentation has no teeth)
+        assert case.status == 'IMPORTED', "the segmentation was not restarted"
+        assert not new_case.missing_scans(plan), "the upper scan is there: not imported twice"
+        assert len(new_case.next_steps(plan)) == 4
+    for obj in [o for o in plan.objects if o.omfs.made_by == "Segmentation" or o.name.startswith("Scan du")]:
+        bpy.data.objects.remove(obj)
+    scene = volume_scene.volume_scene()
+    if scene is not None:
+        for obj in list(scene.objects):
+            bpy.data.objects.remove(obj)
+        bpy.data.scenes.remove(scene)
+    case.upper = case.lower = None
+    case.cbct = case.upper_file = case.lower_file = ""
+    case.status = 'NONE'
+
+
 def test_installation_checklist_and_job():
     """The checklist lists every component; the segmentation Python found in order (preferences, the installer's
     .venv, the conda default); "Installer ce qui manque" runs install.py in the background and reads its steps."""
