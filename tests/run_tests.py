@@ -3338,6 +3338,9 @@ def test_ai_landmarks_job_and_display():
             assert landmarks.find(plan, 'ME') == manual and manual.omfs.made_by == "", "a hand-placed one is kept"
             assert tuple(manual.location) == (1, -15, -64)
             assert {o.omfs.landmark for o in landmarks.ai_to_check(plan)} == {'POG', 'N'}
+            pog.omfs.surface = ""                       # shown before the bone was imported:
+            new_case.structures_imported(plan, [])      # the import gives it its bone
+            assert pog.omfs.surface == landmarks.nearest_surface(plan, pog.location).name
 
             case.reuse = True                                  # next Démarrer: the result next to the CBCT
             assert new_case.start_case_landmarks(plan, cbct) == "repères IA existants"

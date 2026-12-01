@@ -32,7 +32,8 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   installation.py            "Installation et mises à jour": checklist of this computer's components, "Installer ce qui
                              manque" (segmentation/install.py in the background), git updates (fetch, pull --ff-only)
   new_case.py                "Nouveau cas": CBCT (one DICOM / .nrrd file, or a DICOM folder) + optional upper / lower
-                             scans (addable later) -> scans imported, AI segmentation in the background (or reused), CBCT in the slices (worker thread), Segmentation workspace
+                             scans (addable later) -> scans imported, AI segmentation in the background (or reused), then the
+                             AI landmarks (landmarks_ai.py, shown on demand from the Landmarks panel), CBCT in the slices (worker thread), Segmentation workspace
                              when ready, registration partners set on import; next steps ticked in the Case panel
   movement.py                segment movement (Step 5): 6 DOF on the osteotomy plane or frame axes; presets per
                              segment type (genioplasty, Le Fort, BSSO), followers carried by a segment

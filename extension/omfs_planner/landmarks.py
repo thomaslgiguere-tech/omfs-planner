@@ -363,7 +363,11 @@ class OMFS_OT_show_ai_landmarks(bpy.types.Operator):
         text = f"{len(placed)} repères IA placés (orange)"
         if kept:
             text += f" ; {len(kept)} gardés, placés à la main : " + ", ".join(BY_ID[k][1] for k in kept)
-        self.report({'INFO'}, text)
+        if placed and not any(find(context.scene, k).omfs.surface for k in placed):
+            text += " ; pas encore d'os dans le plan : leur os leur sera donné à l'import de la segmentation"
+            self.report({'WARNING'}, text)
+        else:
+            self.report({'INFO'}, text)
         return {'FINISHED'}
 
 

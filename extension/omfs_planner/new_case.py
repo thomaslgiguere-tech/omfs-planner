@@ -455,6 +455,12 @@ def structures_imported(scene, made):
     for arch_id, scan in (('UPPER', case.upper), ('LOWER', case.lower)):
         if scan is not None and scan.name in scene.objects:
             assign_partners(scene, scan, arch_id, made)
+    from . import landmarks                    # AI landmarks shown before the bone was there: give them their bone
+    with bpy.context.temp_override(scene=scene):
+        for obj in landmarks.ai_to_check(scene):
+            if not obj.omfs.surface or obj.omfs.surface not in scene.objects:
+                surface = landmarks.nearest_surface(scene, obj.matrix_world.translation)
+                obj.omfs.surface = surface.name if surface else ""
     if case.status in {'READY', 'RUNNING', 'NONE'}:
         case.status = 'IMPORTED'
 
