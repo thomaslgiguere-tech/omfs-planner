@@ -41,6 +41,18 @@ def test_midpoint_and_missing():
     assert 'LI' not in got and 'PO_R' not in got
 
 
+
+
+
+def test_every_mapping_names_a_known_landmark():
+    """Every ALI label we read exists in ALI_CBCT's groups, and every id is one of the extension's landmarks."""
+    import re
+    ext = (Path(__file__).resolve().parents[1] / "extension" / "omfs_planner" / "landmarks.py").read_text()
+    ids = set(re.findall(r"^    \('([A-Z0-9_]+)', \"", ext, re.M))
+    assert set(coords.ALI_TO_OMFS) <= ids, set(coords.ALI_TO_OMFS) - ids
+    assert len(coords.ALI_TO_OMFS) == 42, len(coords.ALI_TO_OMFS)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

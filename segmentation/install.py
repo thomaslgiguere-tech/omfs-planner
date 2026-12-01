@@ -12,7 +12,7 @@ ou à la main :  python3 segmentation/install.py
   5. les poids du modèle DentalSegmentator (Dot et al., 2024, CC-BY-4.0 ; 230 Mo, somme SHA-256 vérifiée)
      dans segmentation/model/ ;
   6. le code des repères IA (ALI-CBCT, DCBIA, licence de type BSD de 3D Slicer) à un commit fixé, dans ali/ ;
-  7. ses poids (un modèle par repère, ~11 Go, sommes SHA-256 vérifiées) dans segmentation/model/ALI/ ;
+  7. ses poids (un modèle par repère, ~13 Go, sommes SHA-256 vérifiées) dans segmentation/model/ALI/ ;
   8. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
 
 Bibliothèque standard seulement (il tourne avec le Python de Blender). Rien n'est installé hors de ce dossier,
@@ -65,6 +65,7 @@ ALI_WEIGHTS_URL = f"{ALI_REPO}/releases/download/v0.1-v2.0_models/"
 ALI_WEIGHTS = (
     ("Cranial_Base", 1081579451, "bf10426493f5b34b24b833b7c0f267b263c0d820c4390152a36d704d47e9e177"),
     ("Upper_Bones_v2", 1514275767, "e045cd3456eb27c028ba0f356065f3f46adc8244857bb2622e426546f410df5a"),
+    ("Lower_Bones_1", 1946226141, "4fb1a0ec12db3732a2cfd86858b39c6ea64b9db82782cdc33f83c609171f2f40"),
     ("Lower_Bones_2", 648751778, "d1fb4ea2b0e5c72abdc02e8fb480c32411313d6891d03f4d802ec3b38c2806a5"),
     ("Lower_Left_Teeth", 1838102298, "24438db96bc040199ec78d4c8ad90ca985c5affea4e0b2112a692824b5850134"),
     ("Lower_Right_Teeth", 1729989986, "e8b6ad763bae57115c6455b29be1d667b719a591fc0e235ba54812e175deeee8"),
@@ -220,7 +221,7 @@ def get_ali_code():
 
 
 def get_ali_weights():
-    step(7, "poids des repères IA (ALI-CBCT, ~11 Go la première fois)")
+    step(7, "poids des repères IA (ALI-CBCT, ~13 Go la première fois)")
     ALI_MODELS.mkdir(parents=True, exist_ok=True)
     for i, (name, size, digest) in enumerate(ALI_WEIGHTS, 1):
         if (ALI_MODELS / name).is_dir():

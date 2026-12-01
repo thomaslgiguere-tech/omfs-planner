@@ -41,6 +41,29 @@ LANDMARKS = (
      "Maxilla and occlusion"),
     ('CUSP_L', "Upper premolar cusp L", "Buccal cusp tip of the left upper premolar (occlusal plane)",
      "Maxilla and occlusion"),
+    ('U3_R', "Canine cusp 13", "Cusp tip of the upper right canine", "Maxilla and occlusion"),
+    ('U3_L', "Canine cusp 23", "Cusp tip of the upper left canine", "Maxilla and occlusion"),
+    ('L3_R', "Canine cusp 43", "Cusp tip of the lower right canine", "Maxilla and occlusion"),
+    ('L3_L', "Canine cusp 33", "Cusp tip of the lower left canine", "Maxilla and occlusion"),
+    ('U6_R', "Molar 16 MB cusp", "Mesiobuccal cusp tip of the upper right first molar", "Maxilla and occlusion"),
+    ('U6_L', "Molar 26 MB cusp", "Mesiobuccal cusp tip of the upper left first molar", "Maxilla and occlusion"),
+    ('L6_R', "Molar 46 MB cusp", "Mesiobuccal cusp tip of the lower right first molar", "Maxilla and occlusion"),
+    ('L6_L', "Molar 36 MB cusp", "Mesiobuccal cusp tip of the lower left first molar", "Maxilla and occlusion"),
+    # Added for the AI landmarks (surgeon, 2026-11-30); own groups, so the genioplasty chain stays MF, CA, POG, ME.
+    ('GN', "Gnathion", "Most anterior-inferior point of the bony chin", "Mandible (orthognathic)"),
+    ('GO_R', "Gonion R", "Most posterior-inferior point of the right mandibular angle", "Mandible (orthognathic)"),
+    ('GO_L', "Gonion L", "Most posterior-inferior point of the left mandibular angle", "Mandible (orthognathic)"),
+    ('CO_R', "Condylion R", "Most superior-posterior point of the right condyle", "Mandible (orthognathic)"),
+    ('CO_L', "Condylion L", "Most superior-posterior point of the left condyle", "Mandible (orthognathic)"),
+    ('S', "Sella", "Centre of the sella turcica", "Cranial base and posture"),
+    ('C2', "C2", "Cervical vertebra C2 (ALI-CBCT point)", "Cranial base and posture"),
+    ('C3', "C3", "Cervical vertebra C3 (ALI-CBCT point)", "Cranial base and posture"),
+    ('C4', "C4", "Cervical vertebra C4 (ALI-CBCT point)", "Cranial base and posture"),
+    ('FZ_R', "Frontozygomatic R", "Right frontozygomatic suture", "Face"),
+    ('FZ_L', "Frontozygomatic L", "Left frontozygomatic suture", "Face"),
+    ('MZ_R', "Zygoma R", "Right zygomatic point (ALI-CBCT MZyg)", "Face"),
+    ('MZ_L', "Zygoma L", "Left zygomatic point (ALI-CBCT MZyg)", "Face"),
+    ('IF', "Incisive foramen", "Incisive (nasopalatine) foramen", "Face"),
 )
 BY_ID = {lm[0]: lm for lm in LANDMARKS}
 
@@ -320,13 +343,31 @@ def nearest_surface(scene, point):
     return found
 
 
+def _ali_coords():
+    """segmentation/ali_coords.py (numpy only), the one table ALI label -> our landmark; None if not found."""
+    import importlib.util
+    from . import new_case
+    path = new_case.segmentation_folder() / "ali_coords.py"
+    if not path.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("omfs_ali_coords", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def show_ai(scene, result):
     """Put the AI landmarks of a landmarks_ai.py result into the plan: tagged AI (orange). A landmark the surgeon
     placed by hand is never overwritten. Returns (placed, kept by hand)."""
     import json
     from pathlib import Path
     from mathutils import Vector
-    points = json.loads(Path(result).read_text()).get("omfs", {})
+    data = json.loads(Path(result).read_text())
+    points = data.get("omfs", {})
+    if data.get("ali"):           # mapped again with today's table: an older result shows the newer landmarks too
+        mapping = _ali_coords()
+        if mapping is not None:
+            points = {k: list(v) for k, v in mapping.to_omfs(data["ali"], (0.0, 0.0, 0.0)).items()}
     placed, kept = [], []
     for landmark_id, point in points.items():
         if landmark_id not in BY_ID:

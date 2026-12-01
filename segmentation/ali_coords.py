@@ -17,6 +17,11 @@ ALI_TO_OMFS = {
     'MF_R': ("RMeF",), 'MF_L': ("LMeF",), 'CA_R': ("LR3R",), 'CA_L': ("LL3R",),
     'POG': ("Pog",), 'ME': ("Me",), 'ANS': ("ANS",), 'PNS': ("PNS",), 'A': ("A",), 'B': ("B",),
     'UI': ("UR1O", "UL1O"), 'LI': ("LR1O", "LL1O"), 'CUSP_R': ("UR4O",), 'CUSP_L': ("UL4O",),
+    'U3_R': ("UR3O",), 'U3_L': ("UL3O",), 'L3_R': ("LR3O",), 'L3_L': ("LL3O",),
+    'U6_R': ("UR6MB",), 'U6_L': ("UL6MB",), 'L6_R': ("LR6MB",), 'L6_L': ("LL6MB",),
+    'GN': ("Gn",), 'GO_R': ("RGo",), 'GO_L': ("LGo",), 'CO_R': ("RCo",), 'CO_L': ("LCo",),
+    'S': ("S",), 'C2': ("C2",), 'C3': ("C3",), 'C4': ("C4",),
+    'FZ_R': ("RFZyg",), 'FZ_L': ("LFZyg",), 'MZ_R': ("RMZyg",), 'MZ_L': ("LMZyg",), 'IF': ("IF",),
 }
 
 

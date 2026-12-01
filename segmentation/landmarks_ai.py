@@ -27,7 +27,7 @@ import SimpleITK as sitk
 HERE = Path(__file__).resolve().parent
 ALI_CODE = HERE / "ali"                    # ALI_CBCT/ + ADT/ADTLib/ (install.py, commit épinglé)
 ALI_MODELS = HERE / "model" / "ALI"        # un dossier par zip de poids
-GROUPS = ("Cranial_Base", "Upper_Bones_v2", "Lower_Bones_2", "Lower_Left_Teeth", "Lower_Right_Teeth",
+GROUPS = ("Cranial_Base", "Upper_Bones_v2", "Lower_Bones_1", "Lower_Bones_2", "Lower_Left_Teeth", "Lower_Right_Teeth",
           "Upper_Left_Teeth_v2", "Upper_Right_Teeth_v2")
 # Paramètres du module Slicer (ALI/ALI_Method/CBCT.py)
 SPACING, SPEED, FOV, SPAWN_RADIUS = "[1,0.3]", "[1,1]", "[64,64,64]", "10"
