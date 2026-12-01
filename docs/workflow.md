@@ -146,6 +146,9 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
   landmarks placed stay; Ctrl+Z takes back the whole chain; "Redo" re-places a single landmark). Mandible order: mental foramen R, L, canine apex R, L, pogonion, menton.
   For the two canine apices the mandible is hidden automatically (the apices are on the CBCT tooth roots) and
   shown again right after. This step may later be replaced by AI landmarking.
+- AI landmarks (spike, 2026-11-30, docs/landmark_spike_report.md): ALI-CBCT proposes them; a proposed landmark is
+  drawn orange with its name tag, and re-placing it by hand (Place / Redo) makes it the surgeon's (green). The
+  final workflow keeps both: landmarks by AI, or by hand.
 - Nuances: (add here)
 
 ## Step 4. Define the osteotomy

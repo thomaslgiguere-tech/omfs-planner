@@ -241,6 +241,7 @@ ORTHO_MIN_PIECE = 500.0         # mm3: smaller pieces left by the cut (chips) jo
 
 # Points shown as solid balls (point_balls.py): landmarks, splint coverage points, osteotomy line points
 POINT_BALL_COLOUR = (0.15, 0.85, 0.30, 1.0)   # green
+LANDMARK_AI_COLOUR = (1.0, 0.45, 0.0, 1.0)    # orange: a landmark proposed by the AI, not yet re-placed by hand
 POINT_BALL_MIN_RADIUS = 1.2     # mm: a ball is never smaller than this, whatever the point's own size
 
 # Measurements (Section & Analysis, measure.py)

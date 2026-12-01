@@ -102,8 +102,12 @@ def landmark_collection(scene):
     return coll
 
 
-def place(scene, landmark_id, location, surface=None):
-    """Create the landmark, or move it if it already exists. Returns the Empty."""
+AI_TAG = "IA"     # obj.omfs.made_by of a landmark proposed by the AI (orange ball) until the surgeon re-places it
+
+
+def place(scene, landmark_id, location, surface=None, made_by=""):
+    """Create the landmark, or move it if it already exists. Returns the Empty. made_by=AI_TAG for a landmark
+    proposed by the AI; placing it again by hand (default "") makes it the surgeon's."""
     obj = find(scene, landmark_id)
     if obj is None:
         name = BY_ID[landmark_id][1]
@@ -119,6 +123,7 @@ def place(scene, landmark_id, location, surface=None):
     obj.hide_set(False)   # placing a landmark shows it, even if the others are hidden
     obj.location = location
     obj.omfs.surface = surface.name if surface else ""
+    obj.omfs.made_by = made_by
     locking.set_locked(obj, True)  # moved only by placing it again
     return obj
 

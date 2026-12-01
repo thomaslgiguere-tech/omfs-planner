@@ -26,7 +26,7 @@ from mathutils.bvhtree import BVHTree  # noqa: E402
 import bmesh  # noqa: E402
 from omfs_planner import locking  # noqa: E402
 from omfs_planner import crown_fusion, measure, occlusion_prepare, occlusion_segments, occlusion_segment_seat, ortho_movement  # noqa: E402
-from omfs_planner import analysis, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, ortho_osteotomy, new_case, installation  # noqa: E402
+from omfs_planner import analysis, point_balls, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, ortho_osteotomy, new_case, installation  # noqa: E402
 
 omfs_planner.register()
 
@@ -100,6 +100,12 @@ def test_place_landmark():
     assert pog.hide_get(), "toggle should hide the landmarks"
     landmarks.place(scene, 'POG', (1, -31, -61), bone)
     assert not pog.hide_get(), "placing a landmark shows it again"
+
+    ai = landmarks.place(scene, 'POG', (2, -31, -61), bone, made_by=landmarks.AI_TAG)
+    assert ai == pog and point_balls.ball_colour(pog) == params.LANDMARK_AI_COLOUR, "an AI landmark is orange"
+    landmarks.place(scene, 'POG', (1, -31, -61), bone)
+    assert pog.omfs.made_by == "" and point_balls.ball_colour(pog) == params.POINT_BALL_COLOUR, \
+        "re-placed by hand: the surgeon's (green)"
 
     bpy.ops.omfs.delete_landmark(landmark_id='POG')
     assert landmarks.find(scene, 'POG') is None

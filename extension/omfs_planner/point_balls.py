@@ -40,10 +40,13 @@ def unit_sphere(rings=10, segments=16):
 
 
 def ball_colour(obj):
-    """Green for landmarks and splint points; an osteotomy line keeps its front / back colours."""
-    from . import ortho_osteotomy
+    """Green for landmarks and splint points, orange for a landmark proposed by the AI; an osteotomy line keeps its
+    front / back colours."""
+    from . import landmarks, ortho_osteotomy
     if obj.omfs.made_by == ortho_osteotomy.MADE_BY:
         return tuple(obj.color)
+    if obj.omfs.role == 'LANDMARK' and obj.omfs.made_by == landmarks.AI_TAG:
+        return params.LANDMARK_AI_COLOUR
     return params.POINT_BALL_COLOUR
 
 
