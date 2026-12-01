@@ -104,6 +104,17 @@ def test_place_landmark():
     bpy.ops.omfs.delete_landmark(landmark_id='POG')
     assert landmarks.find(scene, 'POG') is None
 
+    # One click, then the next landmark: the next missing one of the same group, in panel order.
+    assert landmarks.next_missing(scene, 'MF_R') == 'MF_L'
+    mf_l = landmarks.place(scene, 'MF_L', (1, -31, -61), bone)
+    assert landmarks.next_missing(scene, 'MF_R') == 'CA_R', "an already placed landmark is skipped"
+    assert landmarks.next_missing(scene, 'ME') is None, "the chain stops at the end of the group"
+    assert landmarks.next_missing(scene, 'N') == 'BA'
+    # The canine apices are clicked with the mandible hidden: the bone the mandibular landmarks sit on.
+    assert landmarks.mandibles(scene) == [bone]
+    assert 'CA_R' in landmarks.HIDE_MANDIBLE and 'CA_L' in landmarks.HIDE_MANDIBLE
+    bpy.data.objects.remove(mf_l)
+
 
 # Landmarks in LPS millimetres, with FH exactly on z = 0 and the midline on x = 0.
 FRAME_POINTS = {
@@ -178,6 +189,10 @@ def test_osteotomy():
     cut = osteotomy.add_cut(scene)
     props = cut.omfs_cut
     assert props.source == bone, "source should default to the bone under the pogonion"
+    assert abs(bone.color[3] - params.CUT_BONE_ALPHA) < 1e-3, "bone see-through while the cut is placed"
+    props.see_through = False
+    assert bone.color[3] == 1.0
+    props.see_through = True
     assert abs(osteotomy.height_on_plane(props, 0, 0) - (-5)) < 1e-6   # 5 mm below foramina
 
     rows = {label: d for label, d, _m in osteotomy.safety_rows(scene, cut)}
@@ -200,6 +215,7 @@ def test_osteotomy():
     assert abs(volume(proximal) - (72000 - 42000)) < 1, volume(proximal)
     assert segment.omfs.role == 'SEGMENT' and proximal.omfs.role == 'BONE' and proximal.hide_select
     assert len(bone.data.vertices) == vertices_before and bone.hide_get(), "source must stay intact, hidden"
+    assert bone.color[3] == 1.0, "opaque again once the cut is applied"
     assert props.applied_state == repr(osteotomy.state(props))
 
     helpers = osteotomy.cut_helpers(scene)

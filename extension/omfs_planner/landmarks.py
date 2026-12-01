@@ -46,6 +46,37 @@ BY_ID = {lm[0]: lm for lm in LANDMARKS}
 
 DISPLAY_SIZE = 1.5  # mm, radius of the sphere drawn around each landmark
 
+# Landmarks clicked with the mandible hidden (surgeon, 2026-11-30): the canine apices sit inside the bone, on the
+# CBCT tooth roots. The mandible comes back as soon as the next landmark is not one of these.
+HIDE_MANDIBLE = {'CA_R', 'CA_L'}
+MANDIBLE_LANDMARKS = ('MF_R', 'MF_L', 'POG', 'ME')     # placed on the mandible: their surface is the bone to hide
+
+
+def next_missing(scene, landmark_id):
+    """The next landmark of the same panel group not placed yet, in panel order (or None): one click places a
+    landmark, the next click the following one, without going back to the sidebar."""
+    group = BY_ID[landmark_id][3]
+    ids = [lm[0] for lm in LANDMARKS]
+    for other in ids[ids.index(landmark_id) + 1:]:
+        if BY_ID[other][3] == group and find(scene, other) is None:
+            return other
+    return None
+
+
+def mandibles(scene):
+    """The mandible meshes to hide for the canine apices: the bone the mandibular landmarks sit on, else every
+    bone whose name says mandible."""
+    found = []
+    for lm in MANDIBLE_LANDMARKS:
+        obj = find(scene, lm)
+        bone = scene.objects.get(obj.omfs.surface) if obj is not None else None
+        if bone is not None and bone.omfs.role == 'BONE' and bone not in found:
+            found.append(bone)
+    if not found:
+        found = [o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'BONE'
+                 and ("mandib" in o.name.lower())]
+    return found
+
 
 def find(scene, landmark_id):
     for obj in scene.objects:
@@ -151,7 +182,8 @@ def object_face_hit(context, region, mouse, obj):
 
 
 class OMFS_OT_place_landmark(bpy.types.Operator):
-    """Click on a surface to place this landmark (Esc or right-click to cancel)"""
+    """Click on a surface to place this landmark, then the next missing ones of its group follow click after
+    click (Esc or right-click to stop)"""
     bl_idname = "omfs.place_landmark"
     bl_label = "Place Landmark"
     bl_options = {'REGISTER', 'UNDO'}
@@ -172,20 +204,43 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
         if self.area is None:
             self.report({'ERROR'}, "No 3D viewport")
             return {'CANCELLED'}
-        name = BY_ID[self.landmark_id][1]
-        self.area.header_text_set(f"Click on the surface to place {name}   |   Esc / right-click: cancel")
+        self.hidden = []                 # names of the mandibles this operator hid (shown again at the end)
+        self.start(context, self.landmark_id)
         context.window.cursor_modal_set('CROSSHAIR')
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
+    def start(self, context, landmark_id):
+        """Make this landmark the one the next click places; mandible hidden for the canine apices only."""
+        self.landmark_id = landmark_id
+        if landmark_id in HIDE_MANDIBLE:
+            for bone in mandibles(context.scene):
+                if not bone.hide_get():
+                    bone.hide_set(True)
+                    self.hidden.append(bone.name)
+        else:
+            self.show_mandibles(context)
+        name = BY_ID[landmark_id][1]
+        hidden = "   (mandible hidden: click the root apex)" if self.hidden else ""
+        self.area.header_text_set(f"Click on the surface to place {name}{hidden}   |   Esc / right-click: stop")
+        self.area.tag_redraw()
+
+    def show_mandibles(self, context):
+        for name in self.hidden:
+            bone = context.scene.objects.get(name)
+            if bone is not None:
+                bone.hide_set(False)
+        self.hidden = []
+
     def finish(self, context):
+        self.show_mandibles(context)
         self.area.header_text_set(None)
         context.window.cursor_modal_restore()
 
     def modal(self, context, event):
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             self.finish(context)
-            return {'CANCELLED'}
+            return {'FINISHED'}       # the landmarks already placed stay (and stay undoable)
         if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
             under_mouse = viewport_region_under_mouse(self.area, event)
             if under_mouse is None:
@@ -195,10 +250,17 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
                 self.report({'WARNING'}, "No surface under the mouse: click on a mesh")
                 return {'RUNNING_MODAL'}
             location, surface = result
+            placed = BY_ID[self.landmark_id][1]
             place(context.scene, self.landmark_id, location, surface)
-            self.finish(context)
-            self.report({'INFO'}, f"{BY_ID[self.landmark_id][1]} placed on {surface.name}")
-            return {'FINISHED'}
+            following = next_missing(context.scene, self.landmark_id)
+            if following is None:
+                self.finish(context)
+                self.report({'INFO'}, f"{placed} placed on {surface.name}")
+                return {'FINISHED'}
+            bpy.ed.undo_push(message=f"Place {placed}")    # Ctrl+Z takes back one landmark at a time
+            self.report({'INFO'}, f"{placed} placed on {surface.name}; next: {BY_ID[following][1]}")
+            self.start(context, following)
+            return {'RUNNING_MODAL'}
         return {'PASS_THROUGH'}   # orbit, pan and zoom keep working while placing
 
 

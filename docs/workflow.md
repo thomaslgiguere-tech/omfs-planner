@@ -141,6 +141,11 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 - Literature: FH is the most widely used reference, but it can deviate several degrees from the patient's natural head position. Some authors recommend natural head orientation (NHO / NHP) as the true horizontal.
 - Plan for the add-on: start with FH as default, then allow an optional correction of pitch / roll / yaw to match natural head position (e.g. from a clinical profile photo).
 - What I need to see: the landmarks I click, the three planes drawn on the model, and the axis directions.
+- Clicking landmarks (surgeon, 2026-11-30): one click places a landmark and the next click places the next
+  missing landmark of the same panel group, without going back to the sidebar (Esc / right-click stops; Ctrl+Z
+  takes back one landmark at a time). Mandible order: mental foramen R, L, canine apex R, L, pogonion, menton.
+  For the two canine apices the mandible is hidden automatically (the apices are on the CBCT tooth roots) and
+  shown again right after. This step may later be replaced by AI landmarking.
 - Nuances: (add here)
 
 ## Step 4. Define the osteotomy
@@ -166,6 +171,9 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
   - Requires the user to mark both mental foramina first (or detect them later).
   - "Inferior" = along the Z axis of the Step 3 reference frame. Star is snapped onto the buccal bone surface.
 - What I need to see: mental foramina and root apices marked, the yellow stars, the cut plane(s) over the bone, the distances above.
+- While the cut is placed the bone is slightly transparent (checkbox "See-through bone", on by default; opacity
+  params.CUT_BONE_ALPHA) so the inferior alveolar nerve canal shows through; opaque again once the cut is applied
+  (surgeon, 2026-11-30).
 - Nuances: (add here)
 
 ## Step 5. Simulate the movement
