@@ -5,7 +5,9 @@
 Uses synthetic meshes only (tools/make_test_case.py), written to a temporary folder.
 """
 
+import json
 import os
+import shutil
 import sys
 from math import atan2, degrees, radians
 import tempfile
@@ -26,7 +28,7 @@ from mathutils.bvhtree import BVHTree  # noqa: E402
 import bmesh  # noqa: E402
 from omfs_planner import locking  # noqa: E402
 from omfs_planner import crown_fusion, measure, occlusion_prepare, occlusion_segments, occlusion_segment_seat, ortho_movement  # noqa: E402
-from omfs_planner import analysis, point_balls, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, ortho_osteotomy, new_case, installation  # noqa: E402
+from omfs_planner import analysis, point_balls, soft_tissue, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, ortho_osteotomy, new_case, installation  # noqa: E402
 
 omfs_planner.register()
 
@@ -3338,6 +3340,12 @@ def test_ai_landmarks_job_and_display():
             assert landmarks.find(plan, 'ME') == manual and manual.omfs.made_by == "", "a hand-placed one is kept"
             assert tuple(manual.location) == (1, -15, -64)
             assert {o.omfs.landmark for o in landmarks.ai_to_check(plan)} == {'POG', 'N'}
+            # A result carrying the raw ALI points is mapped again with today's table (here: sella, not in "omfs").
+            shutil.copy(Path(__file__).resolve().parents[1] / "segmentation" / "ali_coords.py", tools)
+            older = folder / "older_reperes_ia.json"
+            older.write_text(json.dumps({"omfs": {}, "ali": {"S": [0.0, 30.0, 10.0], "Gn": [0.0, -18.0, -64.0]}}))
+            placed, _kept = landmarks.show_ai(plan, older)
+            assert set(placed) == {'S', 'GN'} and landmarks.find(plan, 'S').omfs.made_by == landmarks.AI_TAG
             pog.omfs.surface = ""                       # shown before the bone was imported:
             new_case.structures_imported(plan, [])      # the import gives it its bone
             assert pog.omfs.surface == landmarks.nearest_surface(plan, pog.location).name
@@ -3355,6 +3363,57 @@ def test_ai_landmarks_job_and_display():
         bpy.data.objects.remove(obj)
     case.cbct = ""
     case.status, case.lm_status, case.lm_result, case.ai_landmarks = 'NONE', 'NONE', "", True
+
+
+def test_soft_tissue_follows_the_bone():
+    """Soft tissue: bound to a moving chin segment, the skin in front of it moves with it by the ratio, the skin
+    in front of the fixed bone doesn't; unticked = pre-op skin; the skin's mesh data never changes; the pre-op
+    profile is a linked, see-through copy."""
+    scene = bpy.context.scene
+    for obj in landmarks.all_landmarks(scene):                 # no landmarks: the default ratio applies
+        bpy.data.objects.remove(obj)
+    x0 = 1000.0                                                # away from the other tests' objects
+    fixed = box_object("ST upper jaw", 'BONE', (x0, 0, -20), (60, 40, 30))     # z -35..-5
+    chin = box_object("ST chin", 'SEGMENT', (x0, 0, -55), (60, 40, 30))        # z -70..-40
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=30, y_subdivisions=60, size=1)
+    skin = bpy.context.active_object
+    skin.name = "ST skin"
+    skin.scale = (60, 1, 1)
+    skin.rotation_euler = (radians(90), 0, 0)                  # a vertical sheet ...
+    skin.location = (x0, -32, -40)                             # ... 12 mm in front of both blocks, z -70..-10
+    skin.scale = (60, 60, 1)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    skin.omfs.role = 'SKIN'
+    before = [tuple(v.co) for v in skin.data.vertices]
+    movement.init_segment(scene, chin, kind='GENIO')
+    assert chin in [s for s, _m in soft_tissue.movers(scene)]
+    soft_tissue.bind(scene, skin)
+    assert soft_tissue.is_bound(skin) and soft_tissue.skin_of(scene) == skin, "the bound skin is the one"
+
+    chin.matrix_world = Matrix.Translation((0, -5, 0)) @ Matrix(chin.omfs_move.preop)   # 5 mm forward
+    bpy.context.view_layer.update()
+    evaluated = skin.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    moved = np.array([v.co.y for v in evaluated.vertices]) - np.array([v[1] for v in before])
+    z = np.array([v[2] for v in before]) + skin.location.z
+    front = moved[z < -55]                                     # in front of the chin
+    upper = moved[z > -25]                                     # in front of the fixed bone
+    expected = -5 * params.SOFT_DEFAULT_RATIO
+    assert abs(front.mean() - expected) < 0.3, (front.mean(), expected)
+    assert abs(upper).max() < 0.2, abs(upper).max()
+    assert [tuple(v.co) for v in skin.data.vertices] == before, "the skin's mesh data never changes"
+
+    scene.omfs_soft.predicted = False
+    evaluated = skin.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    assert np.allclose([v.co.y for v in evaluated.vertices], [v[1] for v in before]), "unticked: pre-op skin"
+    scene.omfs_soft.predicted = True
+    scene.omfs_soft.preop = True
+    ghost = soft_tissue.preop_copy(scene, skin)
+    assert ghost is not None and ghost.data == skin.data and ghost.omfs.role == 'SKIN' and not ghost.modifiers
+    assert soft_tissue.skin_of(scene) == skin, "the pre-op copy is never the skin to deform"
+    scene.omfs_soft.preop = False
+    assert soft_tissue.preop_copy(scene, skin) is None
+    for obj in (fixed, chin, skin):
+        bpy.data.objects.remove(obj)
 
 
 def test_installation_checklist_and_job():

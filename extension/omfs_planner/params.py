@@ -331,3 +331,21 @@ SLICE_PRESETS = (               # (name, window, level). CT values (HU); a CBCT 
     ("Os", 2000.0, 400.0),
     ("Tissus mous", 400.0, 40.0),
 )
+
+# --- Soft tissue that follows the bone (soft_tissue.py) ---------------------------------------------------
+# Soft-tissue / hard-tissue ratios per moved segment: (bony landmark, ratio). The ratio at a skin point is
+# interpolated between these landmarks (inverse squared distance from its anchor on the bone). Literature
+# orders of magnitude, TO VALIDATE BY THE SURGEON (2026-11-30): genioplasty soft pogonion ~0.9; mandible (BSSO)
+# soft pogonion / B ~1.0, lower lip ~0.75; Le Fort I subnasale ~0.55 of A, upper lip ~0.7 of the upper incisor,
+# nasal tip ~0.25.
+SOFT_TISSUE_RATIOS = {
+    'GENIO': (('POG', 0.9), ('ME', 0.9), ('GN', 0.9), ('B', 0.6)),
+    'BSSO': (('POG', 1.0), ('ME', 1.0), ('GN', 1.0), ('B', 0.95), ('LI', 0.75)),
+    'LEFORT': (('A', 0.55), ('ANS', 0.25), ('UI', 0.7)),
+}
+SOFT_DEFAULT_RATIO = 0.8        # a segment whose landmarks are not placed
+SOFT_FULL_MM = 18.0             # skin up to this far from the moved bone follows it fully (x ratio)
+SOFT_ZERO_MM = 35.0             # ... and not at all from this far
+SOFT_BLEND_MM = 4.0             # where the fixed bone is about as close: half and half over this band
+SOFT_SMOOTH_STEPS = 12          # smoothing of the weights over the skin mesh (no tears between regions)
+SOFT_PREOP_COLOUR = (0.55, 0.75, 1.0, 0.35)   # pre-op skin ghost: light blue, see-through

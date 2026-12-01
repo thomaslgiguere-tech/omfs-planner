@@ -570,6 +570,26 @@ class OMFS_PT_osteotomy(bpy.types.Panel):
             layout.operator("omfs.apply_cut", text="Re-apply Cut", icon='FILE_REFRESH')
 
 
+def draw_soft_tissue(layout, context):
+    """Soft tissue that follows the moved segments: bind, predicted on / off, pre-op profile."""
+    from . import soft_tissue
+    scene = context.scene
+    skin = soft_tissue.skin_of(scene)
+    box = layout.box()
+    box.label(text="Tissus mous (profil)", icon='USER')
+    if skin is None:
+        box.label(text="Pas de peau : Case > Importer peau et voies aériennes", icon='INFO')
+        return
+    if not soft_tissue.is_bound(skin):
+        box.operator("omfs.soft_bind", icon='LINKED')
+        return
+    row = box.row(align=True)
+    row.prop(scene.omfs_soft, "predicted", toggle=True, icon='HIDE_OFF')
+    row.prop(scene.omfs_soft, "preop", toggle=True, icon='GHOST_ENABLED')
+    box.operator("omfs.soft_profile", icon='VIEW_ORTHO')
+    box.operator("omfs.soft_bind", text="Relier de nouveau (segment recoupé)", icon='FILE_REFRESH')
+
+
 def draw_segment_header(layout, scene, obj):
     """Lock, back to pre-op, and the drag handles (on this segment, or a button to bring them here)."""
     props = obj.omfs_move
@@ -597,6 +617,7 @@ class OMFS_PT_movement(bpy.types.Panel):
         if obj is None:
             layout.label(text="Apply the cut first (Osteotomy)", icon='INFO')
             return
+        draw_soft_tissue(layout, context)
         if len(movement.segments(scene, 'GENIO')) > 1:
             layout.prop(scene.omfs_movement, "segment", text="")
         layout.label(text=obj.name, icon='MESH_DATA')

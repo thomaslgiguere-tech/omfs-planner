@@ -5,7 +5,7 @@ import bpy
 
 from . import landmarks, movement, ortho_movement, reference_frame
 from . import ortho_osteotomy as ortho
-from .ui import draw_segment_header, draw_text
+from .ui import draw_segment_header, draw_soft_tissue, draw_text
 
 
 def draw_cut(layout, context, kind, label):
@@ -103,6 +103,8 @@ class OMFS_PT_lefort_movement(bpy.types.Panel):
         if seg is None:
             draw_text(layout, context, "Séparez d'abord le Le Fort I (Ostéotomies orthognathiques).")
             return
+        if seg.omfs_move.has_preop:
+            draw_soft_tissue(layout, context)
         props = seg.omfs_move
         if not props.has_preop:
             draw_text(layout, context, "Le Le Fort et les dents du haut bougeront ensemble, sur le référentiel "
