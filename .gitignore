@@ -36,3 +36,4 @@ segmentation/.tools/
 
 # Print spike (tools/print_spike): generated files
 tools/print_spike/out/
+segmentation/ali/

@@ -11,11 +11,13 @@ ou à la main :  python3 segmentation/install.py
   4. les paquets aux versions exactes de requirements.lock.txt (PyTorch, nnU-Net, SimpleITK... ~1 Go) ;
   5. les poids du modèle DentalSegmentator (Dot et al., 2024, CC-BY-4.0 ; 230 Mo, somme SHA-256 vérifiée)
      dans segmentation/model/ ;
-  6. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
+  6. le code des repères IA (ALI-CBCT, DCBIA, licence de type BSD de 3D Slicer) à un commit fixé, dans ali/ ;
+  7. ses poids (un modèle par repère, ~11 Go, sommes SHA-256 vérifiées) dans segmentation/model/ALI/ ;
+  8. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
 
 Bibliothèque standard seulement (il tourne avec le Python de Blender). Rien n'est installé hors de ce dossier,
 sauf le cache de uv (~/.cache/uv et ~/.local/share/uv : Python 3.12 et les paquets téléchargés).
-Chaque ligne « ÉTAPE n/6 » et « AVANCE p » est lue par Blender pour la barre d'avancement ; la dernière ligne
+Chaque ligne « ÉTAPE n/8 » et « AVANCE p » est lue par Blender pour la barre d'avancement ; la dernière ligne
 est « TERMINÉ » ou « ÉCHEC : raison ».
 """
 
@@ -50,9 +52,30 @@ WEIGHTS_SHA256 = "779fc3fffb4ee3caa371f7602520c5a254ad8d8618aead98e79d69e9874b7d
 WEIGHTS_SIZE = 229698747
 CHECKPOINT = MODEL / "Dataset111_453CT" / "nnUNetTrainer__nnUNetPlans__3d_fullres" / "fold_0" / "checkpoint_final.pth"
 
-IMPORT_TEST = ("import torch, nnunetv2, SimpleITK, nrrd, scipy; "
+# AI landmarks: ALI-CBCT (Gillot et al. 2023), the module of 3D Slicer's SlicerAutomatedDentalTools (DCBIA-OrthoLab,
+# Slicer BSD-style licence), run outside Slicer by landmarks_ai.py. Code fetched with git at this exact commit
+# (git checks every file against it); only ALI_CBCT/, ADT/ADTLib/ and LICENSE are kept, in ali/.
+ALI_REPO = "https://github.com/DCBIA-OrthoLab/SlicerAutomatedDentalTools"
+ALI_COMMIT = "73af787db8e421decce2a3b1a34fa98d4569a5c5"
+ALI_CODE = HERE / "ali"
+ALI_KEEP = ("ALI_CBCT", "ADT/ADTLib", "LICENSE")
+# Their weights, from DCBIA's own release (as the Slicer extension downloads them), never redistributed here:
+# (name, size in bytes, SHA-256). One model per landmark; ~11 GB in all.
+ALI_WEIGHTS_URL = f"{ALI_REPO}/releases/download/v0.1-v2.0_models/"
+ALI_WEIGHTS = (
+    ("Cranial_Base", 1081579451, "bf10426493f5b34b24b833b7c0f267b263c0d820c4390152a36d704d47e9e177"),
+    ("Upper_Bones_v2", 1514275767, "e045cd3456eb27c028ba0f356065f3f46adc8244857bb2622e426546f410df5a"),
+    ("Lower_Bones_2", 648751778, "d1fb4ea2b0e5c72abdc02e8fb480c32411313d6891d03f4d802ec3b38c2806a5"),
+    ("Lower_Left_Teeth", 1838102298, "24438db96bc040199ec78d4c8ad90ca985c5affea4e0b2112a692824b5850134"),
+    ("Lower_Right_Teeth", 1729989986, "e8b6ad763bae57115c6455b29be1d667b719a591fc0e235ba54812e175deeee8"),
+    ("Upper_Left_Teeth_v2", 2054620817, "e2b69dcbd79d54851adb209fedc0d2db85b498eca5e67c02e239a84ef560d8ed"),
+    ("Upper_Right_Teeth_v2", 2054773872, "0940653574eeef5de2d8da6664c8c420c93e67de34c0242c7f29dbf34aa6a72d"),
+)
+ALI_MODELS = MODEL / "ALI"
+
+IMPORT_TEST = ("import torch, nnunetv2, SimpleITK, nrrd, scipy, monai, itk, dicom2nifti; "
                "print('MPS', torch.backends.mps.is_available())")
-STEPS = 6
+STEPS = 8
 
 
 class Failure(RuntimeError):
@@ -176,8 +199,48 @@ def get_weights():
     say("poids installés")
 
 
+def get_ali_code():
+    step(6, "code des repères IA (ALI-CBCT)")
+    stamp = ALI_CODE / "COMMIT"
+    if (ALI_CODE / "ALI_CBCT" / "ALI_CBCT.py").exists() and stamp.exists() and stamp.read_text().strip() == ALI_COMMIT:
+        say(f"déjà là : {ALI_CODE}")
+        return
+    git = shutil.which("git") or "/usr/bin/git"
+    with tempfile.TemporaryDirectory() as work:
+        run([git, "init", "-q", work])
+        run([git, "-C", work, "fetch", "-q", "--depth", "1", ALI_REPO, ALI_COMMIT])
+        run([git, "-C", work, "checkout", "-q", "FETCH_HEAD"])
+        shutil.rmtree(ALI_CODE, ignore_errors=True)
+        for part in ALI_KEEP:
+            source, target = Path(work) / part, ALI_CODE / part
+            target.parent.mkdir(parents=True, exist_ok=True)
+            (shutil.copytree if source.is_dir() else shutil.copy2)(source, target)
+    (ALI_CODE / "COMMIT").write_text(ALI_COMMIT + "\n")
+    say(f"ALI-CBCT {ALI_COMMIT[:7]} installé : {ALI_CODE}")
+
+
+def get_ali_weights():
+    step(7, "poids des repères IA (ALI-CBCT, ~11 Go la première fois)")
+    ALI_MODELS.mkdir(parents=True, exist_ok=True)
+    for i, (name, size, digest) in enumerate(ALI_WEIGHTS, 1):
+        if (ALI_MODELS / name).is_dir():
+            say(f"{name} déjà là")
+            continue
+        say(f"{name} ({size / 1e9:.1f} Go, {i}/{len(ALI_WEIGHTS)})")
+        with tempfile.TemporaryDirectory(dir=ALI_MODELS) as work:   # same disk: no copy at the end
+            archive = Path(work) / f"{name}.zip"
+            download(ALI_WEIGHTS_URL + f"{name}.zip", archive, size)
+            say("vérification de la somme SHA-256…")
+            if sha256(archive) != digest:
+                raise Failure(f"{name} téléchargé corrompu (somme SHA-256 différente) : relancez l'installation")
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(work)
+            shutil.move(str(Path(work) / name), str(ALI_MODELS / name))
+    say("poids des repères IA installés")
+
+
 def test():
-    step(6, "essai")
+    step(8, "essai")
     done = subprocess.run([str(venv_python()), "-c", IMPORT_TEST], capture_output=True, text=True)
     if done.returncode != 0:
         raise Failure("les paquets ne s'importent pas : " + (done.stderr.strip().splitlines() or ["?"])[-1])
@@ -192,6 +255,8 @@ def main():
         make_venv(uv)
         install_packages(uv)
         get_weights()
+        get_ali_code()
+        get_ali_weights()
         test()
     except Failure as error:
         say(f"ÉCHEC : {error}")

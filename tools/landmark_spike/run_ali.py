@@ -22,9 +22,9 @@ import SimpleITK as sitk
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 SADT = OUT / "SADT"
-WEIGHTS = OUT / "weights"
-sys.path.insert(0, str(HERE))
-import coords  # noqa: E402
+WEIGHTS = HERE.parents[1] / "segmentation" / "model" / "ALI"   # moved there by the integration
+sys.path.insert(0, str(HERE.parents[1] / "segmentation"))
+import ali_coords as coords  # noqa: E402
 
 PARAMS = {"spacing": "[1,0.3]", "speed_per_scale": "[1,1]", "agent_fov": "[64,64,64]", "spawn_radius": "10"}
 GROUPS = {"CB": "Cranial_Base", "U": "Upper_Bones_v2", "L": "Lower_Bones_2"}

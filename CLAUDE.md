@@ -98,7 +98,11 @@ tools/dev_link.sh            symlinks both into the Blender user dirs (developme
 tools/install_mac.sh         one-line install on a new Mac (curl | sh): Blender 5.2 (SHA-256), Xcode tools, clone,
                              dev_link + extension enabled, segmentation/install.py; rerun = update
 segmentation/install.py      one-time installer (stdlib only): uv, Python 3.12 in segmentation/.venv, packages from
-                             requirements.lock.txt, DentalSegmentator weights (SHA-256 checked)
+                             requirements.lock.txt, DentalSegmentator weights (SHA-256 checked), ALI-CBCT code
+                             (git, pinned commit, in segmentation/ali/) and its weights (segmentation/model/ALI/)
+segmentation/landmarks_ai.py AI cephalometric landmarks (ALI-CBCT outside Slicer) on the CBCT, in the background
+                             from Nouveau cas -> <case>_reperes_ia.json (LPS mm); ali_coords.py fixes ALI's
+                             coordinates (tests: tests/test_ali_coords.py)
 tools/make_test_case.py      writes synthetic test meshes (never patient data)
 tools/print_spike/           Phase 0 spike of the print chain (scripts; report in docs/print_spike_report.md)
 tools/landmark_spike/        Phase 0 spike of AI landmarks (ALI-CBCT outside Slicer; report in docs/landmark_spike_report.md)

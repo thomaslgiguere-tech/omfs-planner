@@ -55,7 +55,11 @@ segmentation/install.py`) :
 - elle crée un Python 3.12 dans `segmentation/.venv/`, avec les versions exactes de
   `segmentation/requirements.lock.txt` ;
 - elle place les poids de DentalSegmentator (Dot et al., J Dent 2024, licence CC-BY-4.0) dans
-  `segmentation/model/`.
+  `segmentation/model/` ;
+- pour les repères céphalométriques par IA, elle récupère le code d'ALI-CBCT (Gillot et al., Orthod Craniofac Res
+  2023 ; module de l'extension SlicerAutomatedDentalTools de 3D Slicer, DCBIA-OrthoLab, licence de type BSD de
+  3D Slicer) à un commit fixé dans `segmentation/ali/`, et ses poids (~11 Go, téléchargés depuis la publication
+  du DCBIA, sommes SHA-256 vérifiées) dans `segmentation/model/ALI/`. Ils ne sont jamais redistribués par ce dépôt.
 
 Rien n'est installé ailleurs, sauf le cache de uv dans le dossier personnel.
 

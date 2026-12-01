@@ -1,12 +1,12 @@
-"""Tests of coords.py (numpy only): python3 tools/landmark_spike/test_coords.py"""
+"""Tests of segmentation/ali_coords.py (numpy only): python3 tests/test_ali_coords.py"""
 
 import sys
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import coords  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "segmentation"))
+import ali_coords as coords  # noqa: E402
 
 
 def ali_writes(index, origin, spacing):
