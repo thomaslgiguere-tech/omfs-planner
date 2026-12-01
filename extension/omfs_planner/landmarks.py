@@ -238,6 +238,14 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
         context.window.cursor_modal_restore()
 
     def modal(self, context, event):
+        try:
+            return self.handle(context, event)
+        except Exception as error:      # never leave the mandible hidden or the cursor stuck
+            self.finish(context)
+            self.report({'ERROR'}, f"Placement interrompu : {error}")
+            return {'CANCELLED'}
+
+    def handle(self, context, event):
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             self.finish(context)
             return {'FINISHED'}       # the landmarks already placed stay (and stay undoable)
@@ -257,7 +265,7 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
                 self.finish(context)
                 self.report({'INFO'}, f"{placed} placed on {surface.name}")
                 return {'FINISHED'}
-            bpy.ed.undo_push(message=f"Place {placed}")    # Ctrl+Z takes back one landmark at a time
+            bpy.ops.ed.undo_push(message=f"Place {placed}")    # Ctrl+Z takes back one landmark at a time
             self.report({'INFO'}, f"{placed} placed on {surface.name}; next: {BY_ID[following][1]}")
             self.start(context, following)
             return {'RUNNING_MODAL'}
