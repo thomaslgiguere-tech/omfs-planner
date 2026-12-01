@@ -238,6 +238,14 @@ def default_source(scene):
     return None
 
 
+def set_see_through(bone, on):
+    """The bone slightly transparent (object colour alpha, Solid view) so the inferior alveolar nerve canal shows
+    through while the cut is placed (surgeon, 2026-11-30). Display only: the mesh is untouched."""
+    if bone is None:
+        return
+    bone.color = (*bone.color[:3], params.CUT_BONE_ALPHA if on else 1.0)
+
+
 def add_cut(scene):
     mesh = bpy.data.meshes.new(CUT_NAME)
     cut = bpy.data.objects.new(CUT_NAME, mesh)
@@ -247,6 +255,7 @@ def add_cut(scene):
     cut.show_in_front = True
     cut.omfs_cut.source = default_source(scene)
     update_cut(scene, cut)
+    set_see_through(cut.omfs_cut.source, cut.omfs_cut.see_through)
     return cut
 
 
@@ -339,6 +348,7 @@ def apply_cut(context, cut):
         obj.omfs.made_by = cut.name
         locking.set_locked(obj, role == 'BONE')
     movement.init_segment(context.scene, segment, previous)
+    set_see_through(source, False)
     source.hide_set(True)
     set_cut_helpers_hidden(context.scene, True)   # the plan is done: show the result
     props.applied_state = repr(state(props))
@@ -351,6 +361,19 @@ def _on_cut_changed(props, context):
     update_cut(context.scene, props.id_data)
 
 
+def _on_see_through(props, context):
+    set_see_through(props.source, props.see_through)
+
+
+def _on_source_changed(props, context):
+    for obj in context.scene.objects:          # the previous bone back to opaque, the new one see-through
+        if obj.type == 'MESH' and obj.omfs.role == 'BONE' and obj != props.source \
+                and abs(obj.color[3] - params.CUT_BONE_ALPHA) < 1e-3:
+            set_see_through(obj, False)
+    set_see_through(props.source, props.see_through)
+    _on_cut_changed(props, context)
+
+
 def _is_bone(_props, obj):
     return (obj.type == 'MESH' and obj.omfs.role == 'BONE' and obj.omfs.made_by in registration.ANATOMY_SOURCES
             and obj.name in bpy.context.scene.objects)
@@ -358,8 +381,12 @@ def _is_bone(_props, obj):
 
 class OMFS_CutProperties(bpy.types.PropertyGroup):
     source: bpy.props.PointerProperty(
-        name="Bone", type=bpy.types.Object, poll=_is_bone, update=_on_cut_changed,
+        name="Bone", type=bpy.types.Object, poll=_is_bone, update=_on_source_changed,
         description="Bone to cut (the bone the pogonion was placed on, by default)")
+    see_through: bpy.props.BoolProperty(
+        name="See-through bone", default=True, update=_on_see_through,
+        description="Bone slightly transparent while the cut is placed, so the inferior alveolar nerve shows "
+                    "through (display only)")
     below_foramina: bpy.props.FloatProperty(
         name="Below foramina", subtype='DISTANCE', default=params.CUT_BELOW_FORAMINA,
         min=0.0, soft_max=20.0, step=10, update=_on_cut_changed,

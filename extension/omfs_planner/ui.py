@@ -501,6 +501,8 @@ class OMFS_PT_osteotomy(bpy.types.Panel):
         props = cut.omfs_cut
         col = layout.column(align=True)
         col.prop(props, "source")
+        if not props.applied_state:
+            col.prop(props, "see_through", icon='MOD_WIREFRAME')
         col.separator()
         col.prop(props, "below_foramina")
         col.prop(props, "profile_angle")

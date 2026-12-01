@@ -25,6 +25,7 @@ ROOT_SAFETY_MARGIN = 3.0      # mm to the tooth roots, TO CONFIRM
 
 # Visual landmark only, never a constraint
 STAR_BELOW_FORAMEN = 5.0      # mm, yellow star below each mental foramen
+CUT_BONE_ALPHA = 0.45         # opacity of the bone while the genioplasty cut is placed: the nerve canal shows through
 
 # Guide design (workshop defaults)
 GUIDE_THICKNESS = 3.0           # mm, guide body away from the saw path
