@@ -317,6 +317,7 @@ DICOM_PYTHON = "~/miniconda3/envs/dentalseg/bin/python"  # Python with SimpleITK
 DICOM_TIMEOUT = 600             # s, reading a DICOM series
 CASE_SEGMENTATION_MODE = 'PRECISE'  # Nouveau cas: 'PRECISE' (~20-30 min, as the DentalSeg app) or 'FAST' (~3-5 min)
 CASE_POLL_INTERVAL = 1.0        # s between two looks at the background segmentation
+AI_LANDMARKS_DEVICE = "mps"     # ALI-CBCT: "mps" (GPU, ~3 min on the M5 Pro) or "cpu" (~5 min); same landmarks
 SLICE_PIXEL = 0.0               # mm per slice pixel; 0 = the volume's smallest voxel spacing (no detail lost)
 SLICE_FIT = 0.9                 # view distance of a slice quarter, as a share of the volume's largest extent
 SLICE_SCROLL_PIXELS = 4         # mouse pixels per slice, left + right buttons held

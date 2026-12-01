@@ -3171,6 +3171,7 @@ def test_new_case_streamlined():
         assert new_case.input_problems(case), "empty fields are refused"
         case.cbct, case.upper_file, case.lower_file = str(cbct), str(scans[0]), str(scans[-1])
         case.open_slices, case.reuse = False, True
+        case.ai_landmarks = False                    # the AI landmarks have their own test
         assert not new_case.input_problems(case)
         bpy.ops.omfs.new_case()
         upper, lower = plan.objects.get("Scan du haut"), plan.objects.get("Scan du bas")
@@ -3224,7 +3225,7 @@ def test_new_case_streamlined():
             bpy.data.objects.remove(obj)
         bpy.data.scenes.remove(scene)
     case.upper = case.lower = None
-    case.status = 'NONE'
+    case.status, case.ai_landmarks = 'NONE', True
 
 
 def test_new_case_cbct_alone():
@@ -3245,6 +3246,7 @@ def test_new_case_cbct_alone():
         assert new_case.segmentation_result(cbct) == result, "a file of the series: same result as its folder"
         case.cbct = str(cbct)
         case.open_slices, case.reuse = False, True
+        case.ai_landmarks = False                    # the AI landmarks have their own test
         assert not new_case.input_problems(case), new_case.input_problems(case)
         case.upper_file = str(folder / "absent.stl")
         assert any("introuvable" in p for p in new_case.input_problems(case)), "a wrong scan path is refused"
@@ -3277,14 +3279,86 @@ def test_new_case_cbct_alone():
         bpy.data.scenes.remove(scene)
     case.upper = case.lower = None
     case.cbct = case.upper_file = case.lower_file = ""
-    case.status = 'NONE'
+    case.status, case.ai_landmarks = 'NONE', True
+
+
+def test_ai_landmarks_job_and_display():
+    """AI landmarks: queued by Démarrer, started when the segmentation ends (a stand-in landmarks_ai.py here), nothing placed
+    when ready; "Afficher les repères IA" places them tagged AI (orange) on the nearest bone, never over a landmark
+    placed by hand; the result next to the CBCT is reused by the next Démarrer; the checkbox off = no job."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    saved = new_case.segmentation_python, new_case.segmentation_folder
+    for obj in landmarks.all_landmarks(plan):            # earlier tests' landmarks would count as hand-placed
+        bpy.data.objects.remove(obj)
+    bone = box_object("AI jaw", 'BONE', (0, 0, -50), (60, 40, 30))
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        cbct = folder / "cas"                              # a DICOM folder: results named cas_*
+        cbct.mkdir()
+        tools = folder / "tools"
+        (tools / "model" / "Dataset111_453CT").mkdir(parents=True)
+        (tools / "model" / "ALI" / "Lower_Bones_2").mkdir(parents=True)
+        (tools / "ali" / "ALI_CBCT").mkdir(parents=True)
+        (tools / "ali" / "ALI_CBCT" / "ALI_CBCT.py").write_text("")
+        (tools / "segment.py").write_text("import time; time.sleep(30)\n")      # stays busy: not under test
+        points = {"POG": [0.0, -20.0, -60.0], "ME": [0.0, -15.0, -65.0], "N": [0.0, -5.0, 25.0]}
+        (tools / "landmarks_ai.py").write_text(
+            "import json, sys, time\n"
+            "print('[00:00:00] Repères 1/1 : Lower_Bones_2', flush=True)\n"
+            "out = sys.argv[sys.argv.index('--sortie') + 1]\n"
+            "name = sys.argv[-1].rstrip('/').split('/')[-1]\n"
+            f"time.sleep(0.5); json.dump({{'omfs': {points!r}}}, open(out + '/' + name + '_reperes_ia.json', 'w'))\n")
+        new_case.segmentation_python = lambda: Path(sys.executable)
+        new_case.segmentation_folder = lambda: tools
+        try:
+            assert new_case.landmark_tool_problem() is None
+            case.cbct, case.upper_file, case.lower_file = str(cbct), "", ""
+            case.open_slices, case.reuse, case.ai_landmarks = False, False, True
+            with bpy.context.temp_override(scene=plan):
+                bpy.ops.omfs.new_case()
+            assert new_case.running() and not new_case.landmarks_running(), "the segmentation first, alone"
+            assert case.lm_status == 'WAITING'
+            new_case.cancel_segmentation()              # its end (ready or not) starts the landmarks
+            new_case._Job.process.wait(timeout=10)
+            new_case.poll()
+            assert new_case.landmarks_running() and case.lm_status == 'RUNNING'
+            new_case._LmJob.process.wait(timeout=30)
+            new_case.poll_landmarks()
+            assert case.lm_status == 'READY' and new_case.landmarks_ready(plan) == folder / "cas_reperes_ia.json"
+            assert landmarks.find(plan, 'POG') is None, "nothing placed when the job ends"
+
+            manual = landmarks.place(plan, 'ME', (1, -15, -64), bone)          # the surgeon's: kept
+            with bpy.context.temp_override(scene=plan):
+                bpy.ops.omfs.show_ai_landmarks()
+            pog = landmarks.find(plan, 'POG')
+            assert pog.omfs.made_by == landmarks.AI_TAG
+            assert pog.omfs.surface == landmarks.nearest_surface(plan, pog.location).name != ""
+            assert point_balls.ball_colour(pog) == params.LANDMARK_AI_COLOUR
+            assert landmarks.find(plan, 'ME') == manual and manual.omfs.made_by == "", "a hand-placed one is kept"
+            assert tuple(manual.location) == (1, -15, -64)
+            assert {o.omfs.landmark for o in landmarks.ai_to_check(plan)} == {'POG', 'N'}
+
+            case.reuse = True                                  # next Démarrer: the result next to the CBCT
+            assert new_case.start_case_landmarks(plan, cbct) == "repères IA existants"
+            assert not new_case.landmarks_running()
+            case.ai_landmarks = False
+            assert new_case.start_case_landmarks(plan, cbct) == "", "switched off: no job"
+        finally:
+            new_case.cancel_segmentation()
+            new_case.cancel_landmarks()
+            new_case.segmentation_python, new_case.segmentation_folder = saved
+    for obj in [o for o in plan.objects if o.omfs.role == 'LANDMARK' or o == bone or o.name.startswith("Scan du")]:
+        bpy.data.objects.remove(obj)
+    case.cbct = ""
+    case.status, case.lm_status, case.lm_result, case.ai_landmarks = 'NONE', 'NONE', "", True
 
 
 def test_installation_checklist_and_job():
     """The checklist lists every component; the segmentation Python found in order (preferences, the installer's
     .venv, the conda default); "Installer ce qui manque" runs install.py in the background and reads its steps."""
     keys = [c[0] for c in installation.components()]
-    assert keys == ["blender", "computer", "python", "model", "git", "prusaslicer", "uvtools"], keys
+    assert keys == ["blender", "computer", "python", "model", "landmarks", "git", "prusaslicer", "uvtools"], keys
     saved = new_case.segmentation_folder
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)

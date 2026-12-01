@@ -50,6 +50,11 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
      usable; the panel shows the elapsed time and the log's last line. If a segmentation of this CBCT already
      sits next to it (`<folder>_probabilites.nrrd`), it is reused (checkbox), nothing recomputed;
   3. the CBCT opens in the slice viewer (Coupes), read in a worker thread (checkbox);
+  3b. the AI landmarks (ALI-CBCT, segmentation/landmarks_ai.py; checkbox "Repères par IA", on) run in the
+     background beside the segmentation, on the CBCT's gray image (they don't need the segmentation): ~3-5 min,
+     result `<folder>_reperes_ia.json` next to the CBCT, reused like the segmentation. Nothing is placed when
+     they're ready (notification): at the landmark step, "Afficher les repères IA" (Landmarks panel) puts them in
+     the plan (surgeon, 2026-11-30);
   4. when the segmentation is ready (macOS notification), the Segmentation workspace opens: check the pieces,
      correct, "Valider et importer". The slices then show the AI surfaces as contours on the gray image;
   5. on import, each scan gets its registration partners (upper scan: "Dents du haut" + "Maxillaire"; lower:
@@ -149,6 +154,11 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 - AI landmarks (spike, 2026-11-30, docs/landmark_spike_report.md): ALI-CBCT proposes them; a proposed landmark is
   drawn orange with its name tag, and re-placing it by hand (Place / Redo) makes it the surgeon's (green). The
   final workflow keeps both: landmarks by AI, or by hand.
+- Landmarks panel, "Repères par IA" box: status of the background job, "Afficher les repères IA" (places the
+  computed landmarks, orange, on the nearest bone; a landmark placed by hand is never replaced), "Calculer les
+  repères IA" (rerun on the case's CBCT), and the number of AI landmarks still to check. ALI-CBCT gives 26 of our
+  landmarks: Frankfort (PO, OR), N, BA, ANS, PNS, A, B, mental foramina, POG, ME, canine apices, incisors, premolar
+  cusps.
 - Nuances: (add here)
 
 ## Step 4. Define the osteotomy

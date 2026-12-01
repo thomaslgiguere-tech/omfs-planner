@@ -89,15 +89,26 @@ def clean(path):
     return Path(bpy.path.abspath(path)).expanduser() if path else None
 
 
-def segmentation_result(cbct):
-    """Where segment.py writes the probabilities for this CBCT (same naming as segment.read_input)."""
+def _result(cbct, suffix):
+    """A result written next to this CBCT (same naming as segment.read_input: a volume file by its name, a DICOM
+    series by its folder, next to that folder)."""
     cbct = Path(cbct)
     name = cbct.name.lower()
     if cbct.is_file() and name.endswith(VOLUME_EXTS):
         base = cbct.name[:-7] if name.endswith(".nii.gz") else cbct.stem
-        return cbct.parent / f"{base}_probabilites.nrrd"
+        return cbct.parent / f"{base}{suffix}"
     folder = cbct if cbct.is_dir() else cbct.parent
-    return folder.parent / f"{folder.name}_probabilites.nrrd"
+    return folder.parent / f"{folder.name}{suffix}"
+
+
+def segmentation_result(cbct):
+    """Where segment.py writes the probabilities for this CBCT."""
+    return _result(cbct, "_probabilites.nrrd")
+
+
+def landmarks_result(cbct):
+    """Where landmarks_ai.py writes the AI landmarks for this CBCT."""
+    return _result(cbct, "_reperes_ia.json")
 
 
 def scan_problems(case):
@@ -182,11 +193,12 @@ def running():
     return _Job.process is not None and _Job.process.poll() is None
 
 
-def last_log_line():
-    if _Job.log is None or not Path(_Job.log).exists():
+def last_log_line(log=None):
+    log = log or _Job.log
+    if log is None or not Path(log).exists():
         return ""
     try:
-        lines = [line.strip() for line in Path(_Job.log).read_text(errors="replace").splitlines() if line.strip()]
+        lines = [line.strip() for line in Path(log).read_text(errors="replace").splitlines() if line.strip()]
     except OSError:
         return ""
     if not lines:
@@ -245,6 +257,9 @@ def finish(scene):
         case.message = last_log_line() or f"segment.py s'est arrêté (code {code})"
         _notify("Segmentation interrompue")
     _Job.process = None
+    cbct = clean(case.cbct)
+    if case.lm_status == 'WAITING' and cbct is not None and cbct.exists():   # the AI landmarks' turn
+        start_case_landmarks(scene, cbct)
 
 
 def poll():
@@ -258,6 +273,88 @@ def poll():
         return params.CASE_POLL_INTERVAL
     finish(scene)
     _redraw_panels()
+    return None
+
+
+# --- AI landmarks in the background (ALI-CBCT, segmentation/landmarks_ai.py) ---------------------------
+# Works on the CBCT's gray image, not on the segmentation: starts at "Démarrer" beside it (surgeon, 2026-11-30).
+# Nothing is placed when it ends: "Afficher les repères IA" (Landmarks panel) puts them in the plan.
+
+class _LmJob:
+    process = None
+    log = None
+    scene = ""
+    result = None
+
+
+def landmarks_running():
+    return _LmJob.process is not None and _LmJob.process.poll() is None
+
+
+def landmark_tool_problem():
+    """Why the AI landmarks can't run on this machine, or None."""
+    python, folder = segmentation_python(), segmentation_folder()
+    if not python.exists():
+        return "Environnement de segmentation absent : Installer ce qui manque"
+    if not (folder / "landmarks_ai.py").exists():
+        return f"landmarks_ai.py introuvable dans {folder}"
+    if not (folder / "ali" / "ALI_CBCT" / "ALI_CBCT.py").exists():
+        return "Code des repères IA absent : Installer ce qui manque"
+    models = folder / "model" / "ALI"
+    if not models.is_dir() or not any(p.is_dir() for p in models.iterdir()):
+        return "Poids des repères IA absents : Installer ce qui manque"
+    return None
+
+
+def start_landmarks(scene, cbct):
+    """Launch landmarks_ai.py in the background, its own process (survives Blender closing; the result next to
+    the CBCT is reused by the next "Démarrer")."""
+    result = landmarks_result(cbct)
+    command = [str(segmentation_python()), str(segmentation_folder() / "landmarks_ai.py"),
+               "--sortie", str(result.parent), "--device", params.AI_LANDMARKS_DEVICE, str(cbct)]
+    log = Path(tempfile.gettempdir()) / f"omfs_reperes_{os.getpid()}.log"
+    with open(log, "w") as out:
+        _LmJob.process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                          cwd=str(segmentation_folder()), start_new_session=True)
+    _LmJob.log, _LmJob.scene, _LmJob.result = str(log), scene.name, result
+    case = scene.omfs_case
+    case.lm_status, case.lm_started, case.lm_result, case.lm_message = 'RUNNING', time.time(), str(result), ""
+    if not bpy.app.timers.is_registered(poll_landmarks):
+        bpy.app.timers.register(poll_landmarks, first_interval=1.0, persistent=True)
+
+
+def cancel_landmarks():
+    if landmarks_running():
+        _LmJob.process.terminate()
+
+
+def poll_landmarks():
+    """Timer while the landmarks run: last log line in the panels, then ready / failed (nothing placed)."""
+    scene = bpy.data.scenes.get(_LmJob.scene)
+    if _LmJob.process is None or scene is None:
+        return None
+    case = scene.omfs_case
+    if _LmJob.process.poll() is None:
+        case.lm_message = last_log_line(_LmJob.log)
+        _redraw_panels()
+        return params.CASE_POLL_INTERVAL
+    code = _LmJob.process.returncode
+    if code == 0 and _LmJob.result is not None and Path(_LmJob.result).exists():
+        case.lm_status, case.lm_message = 'READY', ""
+        _notify("Repères IA prêts : panneau Landmarks > Afficher les repères IA")
+    else:
+        case.lm_status = 'FAILED'
+        case.lm_message = last_log_line(_LmJob.log) or f"landmarks_ai.py s'est arrêté (code {code})"
+    _LmJob.process = None
+    _redraw_panels()
+    return None
+
+
+def landmarks_ready(scene):
+    """Path of this case's AI landmarks result when it exists (also after a Blender restart), else None."""
+    case = scene.omfs_case
+    if case.lm_result and Path(case.lm_result).exists() and not landmarks_running():
+        return Path(case.lm_result)
     return None
 
 
@@ -379,6 +476,42 @@ def next_steps(scene):
     return steps
 
 
+def queue_case_landmarks(scene, cbct):
+    """The AI landmarks of a "Démarrer" whose segmentation runs: an existing result is taken at once, else they
+    wait for the segmentation to end (finish starts them)."""
+    case = scene.omfs_case
+    if not case.ai_landmarks:
+        return ""
+    if landmarks_result(cbct).exists() and case.reuse:
+        return start_case_landmarks(scene, cbct)
+    problem = landmark_tool_problem()
+    if problem:
+        case.lm_status, case.lm_message = 'FAILED', problem
+        return "repères IA non installés"
+    case.lm_status, case.lm_message = 'WAITING', ""
+    return "repères IA après la segmentation"
+
+
+def start_case_landmarks(scene, cbct, force=False):
+    """The AI landmarks of "Démarrer" (or "Relancer"): an existing result next to the CBCT is reused, else the
+    job starts when installed. Returns what happened, for the report ("" when switched off)."""
+    case = scene.omfs_case
+    if not case.ai_landmarks and not force:
+        return ""
+    if landmarks_running():
+        return "repères IA déjà en cours"
+    existing = landmarks_result(cbct)
+    if existing.exists() and case.reuse and not force:
+        case.lm_status, case.lm_result, case.lm_message = 'READY', str(existing), ""
+        return "repères IA existants"
+    problem = landmark_tool_problem()
+    if problem:
+        case.lm_status, case.lm_message = 'FAILED', problem
+        return "repères IA non installés"
+    start_landmarks(scene, cbct)
+    return "repères IA lancés"
+
+
 # --- Operators and properties ---------------------------------------------------------------------
 
 class OMFS_OT_new_case(bpy.types.Operator):
@@ -421,9 +554,15 @@ class OMFS_OT_new_case(bpy.types.Operator):
             case.status, case.result, case.message = 'READY', str(result), ""
             open_segmentation(scene, context)
             what = "segmentation existante ouverte"
+            landmarks_what = start_case_landmarks(scene, cbct)
         else:
+            # The segmentation first, alone on the GPU, so the workflow can start sooner; the AI landmarks follow
+            # when it ends (finish), while the surgeon checks it (surgeon, 2026-11-30).
             start_segmentation(scene, cbct, case.mode == 'PRECISE')
             what = f"segmentation lancée ({'précis' if case.mode == 'PRECISE' else 'rapide'})"
+            landmarks_what = queue_case_landmarks(scene, cbct)
+        if landmarks_what:
+            what += f" ; {landmarks_what}"
         scans = " et ".join(obj.name for obj in imported) + " importé(s)" if imported else "CBCT seul"
         self.report({'INFO'}, f"{scans} ; {what}")
         return {'FINISHED'}
@@ -550,6 +689,17 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     started: bpy.props.FloatProperty()
     result: bpy.props.StringProperty()
     message: bpy.props.StringProperty()
+    ai_landmarks: bpy.props.BoolProperty(
+        name="Repères par IA", default=True,
+        description="Calculer les repères céphalométriques par IA (ALI-CBCT) en arrière-plan, juste après la "
+                    "segmentation (~10 min), pendant que vous la vérifiez. Rien n'est placé : panneau Landmarks > "
+                    "Afficher les repères IA")
+    lm_status: bpy.props.EnumProperty(items=(('NONE', "", ""), ('WAITING', "Après la segmentation", ""),
+                                             ('RUNNING', "En cours", ""), ('READY', "Prêts", ""),
+                                             ('FAILED', "Échec", "")))
+    lm_started: bpy.props.FloatProperty()
+    lm_result: bpy.props.StringProperty()
+    lm_message: bpy.props.StringProperty()
     slices_message: bpy.props.StringProperty()
 
 
@@ -564,7 +714,7 @@ def register():
 
 
 def unregister():
-    for timer in (poll, _slices_ready):
+    for timer in (poll, poll_landmarks, _slices_ready):
         if bpy.app.timers.is_registered(timer):
             bpy.app.timers.unregister(timer)
     del bpy.types.Scene.omfs_case

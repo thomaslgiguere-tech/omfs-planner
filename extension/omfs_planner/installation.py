@@ -84,6 +84,8 @@ def components():
          None if computer_ok else "Segmentation impossible sur cet ordinateur (importer des STL segmentés)"),
         ("python", "Environnement de segmentation", python.exists(), str(python), 'install'),
         ("model", "Poids DentalSegmentator", (folder / CHECKPOINT).exists(), str(folder / "model"), 'install'),
+        ("landmarks", "Repères IA (ALI-CBCT : code et poids)", new_case.landmark_tool_problem() is None,
+         new_case.landmark_tool_problem() or str(folder / "model" / "ALI"), 'install'),
         ("git", "git (mises à jour)", m["git"] and (repo() / ".git").exists(),
          "dossier cloné avec git" if (repo() / ".git").exists() else "pas un clone git",
          "Terminal : xcode-select --install" if not m["git"] else None),
@@ -93,7 +95,7 @@ def components():
 
 
 def segmentation_missing():
-    return any(not ok for key, _l, ok, _d, _h in components() if key in {"python", "model"})
+    return any(not ok for key, _l, ok, _d, _h in components() if key in {"python", "model", "landmarks"})
 
 
 # --- Install job (segmentation/install.py in the background) ----------------------------------------

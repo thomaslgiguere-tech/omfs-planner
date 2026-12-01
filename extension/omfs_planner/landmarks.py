@@ -304,7 +304,104 @@ class OMFS_OT_toggle_landmarks(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (OMFS_OT_place_landmark, OMFS_OT_delete_landmark, OMFS_OT_toggle_landmarks)
+# --- AI landmarks (computed in the background by new_case: segmentation/landmarks_ai.py) -------------------
+
+def nearest_surface(scene, point):
+    """The BONE / TEETH mesh closest to a point (the landmark's "placed on"), or None."""
+    best, found = None, None
+    for obj in scene.objects:
+        if obj.type != 'MESH' or obj.omfs.role not in ('BONE', 'TEETH'):
+            continue
+        ok, location, _normal, _index = obj.closest_point_on_mesh(obj.matrix_world.inverted() @ point)
+        if ok:
+            distance = (obj.matrix_world @ location - point).length
+            if best is None or distance < best:
+                best, found = distance, obj
+    return found
+
+
+def show_ai(scene, result):
+    """Put the AI landmarks of a landmarks_ai.py result into the plan: tagged AI (orange). A landmark the surgeon
+    placed by hand is never overwritten. Returns (placed, kept by hand)."""
+    import json
+    from pathlib import Path
+    from mathutils import Vector
+    points = json.loads(Path(result).read_text()).get("omfs", {})
+    placed, kept = [], []
+    for landmark_id, point in points.items():
+        if landmark_id not in BY_ID:
+            continue
+        existing = find(scene, landmark_id)
+        if existing is not None and existing.omfs.made_by != AI_TAG:
+            kept.append(landmark_id)
+            continue
+        point = Vector(point)
+        place(scene, landmark_id, point, nearest_surface(scene, point), made_by=AI_TAG)
+        placed.append(landmark_id)
+    return placed, kept
+
+
+def ai_to_check(scene):
+    return [obj for obj in all_landmarks(scene) if obj.omfs.made_by == AI_TAG]
+
+
+class OMFS_OT_show_ai_landmarks(bpy.types.Operator):
+    """Mettre dans le plan les repères calculés par l'IA (orange, avec leur nom). Un repère placé à la main n'est
+    jamais remplacé ; Redo sur un repère IA le rend vôtre (vert)"""
+    bl_idname = "omfs.show_ai_landmarks"
+    bl_label = "Afficher les repères IA"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        from . import new_case
+        return new_case.landmarks_ready(context.scene) is not None
+
+    def execute(self, context):
+        from . import new_case
+        placed, kept = show_ai(context.scene, new_case.landmarks_ready(context.scene))
+        text = f"{len(placed)} repères IA placés (orange)"
+        if kept:
+            text += f" ; {len(kept)} gardés, placés à la main : " + ", ".join(BY_ID[k][1] for k in kept)
+        self.report({'INFO'}, text)
+        return {'FINISHED'}
+
+
+class OMFS_OT_run_ai_landmarks(bpy.types.Operator):
+    """Calculer (de nouveau) les repères par IA sur le CBCT du cas, en arrière-plan"""
+    bl_idname = "omfs.run_ai_landmarks"
+    bl_label = "Calculer les repères IA"
+
+    @classmethod
+    def poll(cls, context):
+        from . import new_case
+        cbct = new_case.clean(context.scene.omfs_case.cbct)
+        return cbct is not None and cbct.exists() and not new_case.landmarks_running()
+
+    def execute(self, context):
+        from . import new_case
+        case = context.scene.omfs_case
+        what = new_case.start_case_landmarks(context.scene, new_case.clean(case.cbct), force=True)
+        if case.lm_status == 'FAILED':
+            self.report({'ERROR'}, case.lm_message)
+            return {'CANCELLED'}
+        self.report({'INFO'}, what)
+        return {'FINISHED'}
+
+
+class OMFS_OT_cancel_ai_landmarks(bpy.types.Operator):
+    """Arrêter le calcul des repères IA"""
+    bl_idname = "omfs.cancel_ai_landmarks"
+    bl_label = "Arrêter"
+
+    def execute(self, context):
+        from . import new_case
+        new_case.cancel_landmarks()
+        return {'FINISHED'}
+
+
+classes = (OMFS_OT_place_landmark, OMFS_OT_delete_landmark, OMFS_OT_toggle_landmarks, OMFS_OT_show_ai_landmarks,
+           OMFS_OT_run_ai_landmarks, OMFS_OT_cancel_ai_landmarks)
 
 
 def register():

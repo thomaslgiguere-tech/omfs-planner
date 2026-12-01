@@ -220,6 +220,25 @@ def _elapsed(seconds):
     return f"{minutes} min {seconds:02d} s"
 
 
+def draw_ai_landmarks_status(layout, context):
+    """One line on the AI landmarks job: running (time, last log line, Stop), ready, failed."""
+    case = context.scene.omfs_case
+    if new_case.landmarks_running():
+        row = layout.row()
+        row.label(text=f"Repères IA en cours · {_elapsed(time.time() - case.lm_started)}", icon='SORTTIME')
+        row.operator("omfs.cancel_ai_landmarks", text="", icon='CANCEL')
+        if case.lm_message:
+            draw_text(layout, context, case.lm_message)
+    elif case.lm_status == 'WAITING':
+        layout.label(text="Repères IA : juste après la segmentation", icon='TIME')
+    elif new_case.landmarks_ready(context.scene) is not None:
+        layout.label(text="Repères IA prêts : panneau Landmarks", icon='CHECKMARK')
+    elif case.lm_status == 'FAILED' and case.lm_message:
+        col = layout.column()
+        col.alert = True
+        draw_text(col, context, "Repères IA : " + case.lm_message)
+
+
 def draw_new_case(context, layout):
     """Nouveau cas: CBCT + two scans -> Démarrer; then the segmentation's progress and the next steps."""
     from pathlib import Path
@@ -241,6 +260,10 @@ def draw_new_case(context, layout):
     if not (existing and case.reuse):
         box.row().prop(case, "mode", expand=True)
     box.prop(case, "open_slices")
+    row = box.row()
+    lm_problem = new_case.landmark_tool_problem()
+    row.enabled = lm_problem is None
+    row.prop(case, "ai_landmarks", text="Repères par IA" if lm_problem is None else "Repères par IA (non installés)")
     if not (existing and case.reuse) and new_case.tool_problem():
         missing = box.column()
         if installation.installing():
@@ -284,6 +307,7 @@ def draw_new_case(context, layout):
         status.label(text="Segmentation interrompue", icon='ERROR')
         if case.message:
             draw_text(status, context, case.message)
+    draw_ai_landmarks_status(status, context)
     if new_case.slices_loading():
         status.label(text="Coupes : lecture du CBCT…", icon='SORTTIME')
     elif case.slices_message:
@@ -425,6 +449,19 @@ class OMFS_PT_landmarks(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        box = layout.box()
+        box.label(text="Repères par IA", icon='OUTLINER_OB_POINTCLOUD')
+        draw_ai_landmarks_status(box, context)
+        row = box.row(align=True)
+        if new_case.landmarks_ready(context.scene) is not None:
+            row.scale_y = 1.3
+            row.operator("omfs.show_ai_landmarks", icon='HIDE_OFF')
+            row.operator("omfs.run_ai_landmarks", text="", icon='FILE_REFRESH')
+        elif not new_case.landmarks_running():
+            row.operator("omfs.run_ai_landmarks", icon='PLAY')
+        to_check = landmarks.ai_to_check(context.scene)
+        if to_check:
+            box.label(text=f"{len(to_check)} repères IA à vérifier (orange) : Redo pour corriger", icon='INFO')
         group = None
         for landmark_id, name, _description, lm_group in landmarks.LANDMARKS:
             if lm_group != group:
