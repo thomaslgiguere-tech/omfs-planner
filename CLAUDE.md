@@ -101,6 +101,7 @@ segmentation/install.py      one-time installer (stdlib only): uv, Python 3.12 i
                              requirements.lock.txt, DentalSegmentator weights (SHA-256 checked)
 tools/make_test_case.py      writes synthetic test meshes (never patient data)
 tools/print_spike/           Phase 0 spike of the print chain (scripts; report in docs/print_spike_report.md)
+tools/landmark_spike/        Phase 0 spike of AI landmarks (ALI-CBCT outside Slicer; report in docs/landmark_spike_report.md)
 tests/run_tests.py           headless tests: blender -b --factory-startup --python tests/run_tests.py
 docs/workflow.md             clinical workflow, step by step (the feature spec)
 docs/GLOSSARY.md             Blender term -> what it does -> Meshmixer equivalent

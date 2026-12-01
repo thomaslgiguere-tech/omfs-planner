@@ -1,0 +1,48 @@
+"""Tests of coords.py (numpy only): python3 tools/landmark_spike/test_coords.py"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import coords  # noqa: E402
+
+
+def ali_writes(index, origin, spacing):
+    """What environment.SavePredictedLandmarks writes for a voxel index (x, y, z), as in the module."""
+    o_zyx = np.array(origin[::-1], float)
+    s_zyx = np.array(spacing[::-1], float)
+    pos = np.array(index[::-1], float)
+    real = (pos - np.abs(o_zyx / s_zyx)) * s_zyx
+    return real[::-1]
+
+
+def test_from_ali_any_origin():
+    spacing = (0.3, 0.3, 0.3)
+    index = (100, 120, 80)
+    for origin in ((-50.0, -60.0, -40.0), (50.0, -60.0, 40.0), (12.5, 80.0, 3.0), (0.0, 0.0, 0.0)):
+        true = coords.voxel_to_lps(index, origin, spacing)
+        written = ali_writes(index, origin, spacing)
+        assert np.allclose(coords.from_ali(written, origin), true), (origin, written, true)
+    negative = (-50.0, -60.0, -40.0)
+    assert np.allclose(ali_writes(index, negative, spacing), coords.voxel_to_lps(index, negative, spacing)), \
+        "ALI is right when the origin is negative"
+
+
+def test_ras_flip():
+    assert np.allclose(coords.ras_to_lps((1, 2, 3)), (-1, -2, 3))
+
+
+def test_midpoint_and_missing():
+    origin = (-10.0, -10.0, -10.0)
+    got = coords.to_omfs({"UR1O": (0, 0, 0), "UL1O": (2, 0, 0), "N": (1, 1, 1)}, origin)
+    assert np.allclose(got['UI'], (1, 0, 0)) and np.allclose(got['N'], (1, 1, 1))
+    assert 'LI' not in got and 'PO_R' not in got
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("PASS", name)
