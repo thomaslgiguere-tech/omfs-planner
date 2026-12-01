@@ -265,7 +265,6 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
                 self.finish(context)
                 self.report({'INFO'}, f"{placed} placed on {surface.name}")
                 return {'FINISHED'}
-            bpy.ops.ed.undo_push(message=f"Place {placed}")    # Ctrl+Z takes back one landmark at a time
             self.report({'INFO'}, f"{placed} placed on {surface.name}; next: {BY_ID[following][1]}")
             self.start(context, following)
             return {'RUNNING_MODAL'}

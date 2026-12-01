@@ -142,8 +142,8 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 - Plan for the add-on: start with FH as default, then allow an optional correction of pitch / roll / yaw to match natural head position (e.g. from a clinical profile photo).
 - What I need to see: the landmarks I click, the three planes drawn on the model, and the axis directions.
 - Clicking landmarks (surgeon, 2026-11-30): one click places a landmark and the next click places the next
-  missing landmark of the same panel group, without going back to the sidebar (Esc / right-click stops; Ctrl+Z
-  takes back one landmark at a time). Mandible order: mental foramen R, L, canine apex R, L, pogonion, menton.
+  missing landmark of the same panel group, without going back to the sidebar (Esc / right-click stops, the
+  landmarks placed stay; Ctrl+Z takes back the whole chain; "Redo" re-places a single landmark). Mandible order: mental foramen R, L, canine apex R, L, pogonion, menton.
   For the two canine apices the mandible is hidden automatically (the apices are on the CBCT tooth roots) and
   shown again right after. This step may later be replaced by AI landmarking.
 - Nuances: (add here)
