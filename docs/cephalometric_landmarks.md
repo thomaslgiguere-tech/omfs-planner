@@ -65,15 +65,16 @@ Columns: AI = ALI-CBCT label that gives it (installed groups), "derived" = compu
   gonions. NP = the AI's incisive foramen.
 - Removed from the tool: canine cusps (13, 23, 33, 43), gnathion, condylions (replaced by the hinge axis, computed
   from the AI condylar poles), frontozygomatic sutures, zygomatic points.
-- C2, C3, C4 kept until they are compared with the dens and the atlas, which should be automated too.
+- C2, C3, C4 (ALI points, not on the guide) removed; Od and the atlas arch points are clicked by hand on the
+  slices. The AMASSS vertebrae and cranial base surfaces were tried and dropped: too rough (later, 2026-12-04).
 - Na' and the ANS reference (2 mm anterior) are computed by the analyses, not clicked.
 
 ## Vertebrae, cranial base: how to click them
 
 DentalSegmentator gives no vertebrae and no cranial base, so these points have no surface to click on.
-- **AMASSS has `CV` (cervical vertebrae) and `CB` (cranial base) models**, in the zip already downloaded: same
-  background job as skin + airway, a few more minutes. That gives atlas, dens, clinoids, occipital as surfaces.
-- Fallback for any point: click it in the **Coupes** (CBCT slices), no surface needed.
+- **Click them in the Coupes** (CBCT slices): the point lies on the slice clicked, at that slice's depth; scroll
+  to the right slice first. No surface needed. (AMASSS `CV` / `CB` surfaces were tried, then dropped as too
+  rough, surgeon, 2026-12-04.)
 - Radiographic points (Ar, Ct) are 2D superimpositions: click them on the **radiograph view** (Section &
   Analysis) of the side projection.
 - Points outside the CBCT field (bregma, OP, occipital squama): marked "hors champ" and skipped by the

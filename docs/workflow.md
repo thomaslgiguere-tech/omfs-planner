@@ -55,12 +55,12 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
      result `<folder>_reperes_ia.json` next to the CBCT, reused like the segmentation. Nothing is placed when
      they're ready (notification): at the landmark step, "Afficher les repères IA" (Landmarks panel) puts them in
      the plan (surgeon, 2026-11-30);
-  3c. skin, airway, cervical vertebrae and cranial base by AI (AMASSS, segmentation/anatomy_ai.py; checkbox
-     "Peau, voies aériennes, vertèbres par IA", on) run after the landmarks, one model at a time on the GPU (~8 min).
-     Results next to the CBCT: one STL per structure + `<folder>_anatomie_ia.json`, reused. The air in the mouth is
-     dropped, only the pharynx is kept and measured (surgeon, 2026-11-30); the hyoid is dropped from the vertebrae.
-     "Importer peau, voies aériennes, vertèbres" (Nouveau cas) brings them in, locked; Od and the superior point of
-     the atlas arch become AI landmarks (orange). A warning says when the skin is cut by the CBCT's field of view
+  3c. skin and airway by AI (AMASSS, segmentation/anatomy_ai.py; checkbox "Peau et voies aériennes par IA", on)
+     run after the landmarks, one model at a time on the GPU (~4 min). Results next to the CBCT: one STL per
+     structure + `<folder>_anatomie_ia.json`, reused. The air in the mouth is dropped, only the pharynx is kept and
+     measured (surgeon, 2026-11-30). "Importer peau et voies aériennes" (Nouveau cas) brings them in, locked.
+     No vertebrae or cranial base by AI (surgeon, 2026-12-04: surfaces too rough; their points are clicked on the
+     CBCT slices). A warning says when the skin is cut by the CBCT's field of view
      (often the nose). Spike: docs/soft_tissue_spike.md;
   4. when the segmentation is ready (macOS notification), the Segmentation workspace opens: check the pieces,
      correct, "Valider et importer". The slices then show the AI surfaces as contours on the gray image;
@@ -165,8 +165,8 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
   computed landmarks, orange, on the nearest bone; a landmark placed by hand is never replaced), "Calculer les
   repères IA" (rerun on the case's CBCT), and the number of AI landmarks still to check.
 - The landmark list is the surgeon's cephalometric guide (docs/cephalometric_landmarks.md, 2026-12-04): ALI-CBCT
-  places 51 of them (hinge axis computed between its condylar poles), AMASSS's vertebrae give Od and the superior
-  atlas arch point; the others are clicked (vertebrae and cranial base on the AMASSS surfaces, or in the Coupes).
+  places 48 of them (hinge axis computed between its condylar poles); the others are clicked, on a surface or on
+  a slice of the Coupes (vertebrae and cranial base: on the slices, there is no surface for them).
 - Nuances: (add here)
 
 ## Step 4. Define the osteotomy

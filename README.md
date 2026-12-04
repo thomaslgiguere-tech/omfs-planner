@@ -60,9 +60,9 @@ segmentation/install.py`) :
   2023 ; module de l'extension SlicerAutomatedDentalTools de 3D Slicer, DCBIA-OrthoLab, licence de type BSD de
   3D Slicer) à un commit fixé dans `segmentation/ali/`, et ses poids (~11 Go, téléchargés depuis la publication
   du DCBIA, sommes SHA-256 vérifiées) dans `segmentation/model/ALI/`. Ils ne sont jamais redistribués par ce dépôt ;
-- pour la peau, les voies aériennes, les vertèbres cervicales et la base du crâne, elle prend AMASSS (Gillot et al.,
+- pour la peau et les voies aériennes, elle prend AMASSS (Gillot et al.,
   PLoS One 2022 ; même extension et même licence, code au même commit) et ses modèles nnU-Net (2,1 Go téléchargés
-  depuis la publication du DCBIA, somme SHA-256 vérifiée ; seules ces 4 structures gardées) dans
+  depuis la publication du DCBIA, somme SHA-256 vérifiée ; seules ces 2 structures gardées) dans
   `segmentation/model/AMASSS/`.
 
 Rien n'est installé ailleurs, sauf le cache de uv dans le dossier personnel.

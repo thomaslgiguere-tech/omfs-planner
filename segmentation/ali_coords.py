@@ -24,7 +24,7 @@ ALI_TO_OMFS = {
     'GO_R': ("RGo",), 'GO_L': ("LGo",),
     'HA_R': ("RMCo", "RLCo"), 'HA_L': ("LMCo", "LLCo"),        # hinge axis: between the condylar poles
     'R1_R': ("RARa",), 'R1_L': ("LARa",), 'R3_R': ("RSig",), 'R3_L': ("LSig",), 'RA_R': ("RPRa",), 'RA_L': ("LPRa",),
-    'S': ("S",), 'C2': ("C2",), 'C3': ("C3",), 'C4': ("C4",),
+    'S': ("S",),
     'NP': ("IF",),                                             # incisive foramen = the nasopalatine point
 }
 

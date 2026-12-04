@@ -3371,9 +3371,9 @@ def test_ai_landmarks_job_and_display():
 
 
 def test_anatomy_job_and_import():
-    """Skin, airway, vertebrae by AI (AMASSS, a stand-in anatomy_ai.py here): waits for the segmentation, starts when
-    it ends; "Importer" brings the surfaces in (roles, locked, tagged AI so no tool takes them for the jaw bone) and
-    places Od as an AI landmark, never over one placed by hand; a second import replaces, not duplicates."""
+    """Skin and airway by AI (AMASSS, a stand-in anatomy_ai.py here): waits for the segmentation, starts when
+    it ends; "Importer" brings the surfaces in (roles, locked, tagged AI so no tool takes them for the jaw bone); an
+    older result's vertebrae and landmarks are skipped (dropped 2026-12-04); a second import replaces, not duplicates."""
     from omfs_planner import anatomy
     plan = bpy.context.scene
     case, props = plan.omfs_case, plan.omfs_anatomy
@@ -3422,19 +3422,15 @@ def test_anatomy_job_and_import():
             assert props.status == 'READY' and anatomy.ready(plan) == folder / "cas_anatomie_ia.json"
             assert not anatomy.imported(plan), "nothing enters the plan when the job ends"
 
-            mine = landmarks.place(plan, 'ATL_S', (5, 5, 5))                    # placed by hand: kept
             with bpy.context.temp_override(scene=plan):
                 bpy.ops.omfs.anatomy_import()
             done = anatomy.imported(plan)
-            assert set(done) == {"SKIN", "UAW", "CV"}
+            assert set(done) == {"SKIN", "UAW"}, "an older result's vertebrae are skipped"
             assert done["SKIN"].omfs.role == 'SKIN' and done["UAW"].omfs.role == 'AIRWAY'
-            assert done["CV"].omfs.role == 'BONE' and done["CV"].name == "Vertèbres cervicales"
             assert all(o.hide_select and o.omfs.made_by == anatomy.MADE_BY for o in done.values()), "locked, tagged"
-            assert not osteotomy._is_bone(None, done["CV"]), "never taken for the jaw bone"
+            assert not osteotomy._is_bone(None, done["SKIN"]), "never taken for the jaw bone"
             assert anatomy.airway_volume(plan) == 35.7
-            od = landmarks.find(plan, 'OD')
-            assert od.omfs.made_by == landmarks.AI_TAG and tuple(od.location) == (1002, 3, 9)
-            assert landmarks.find(plan, 'ATL_S') == mine and tuple(mine.location) == (5, 5, 5)
+            assert landmarks.find(plan, 'OD') is None, "no landmark from AMASSS any more"
             count = len(bpy.data.objects)
             with bpy.context.temp_override(scene=plan):
                 bpy.ops.omfs.anatomy_import()

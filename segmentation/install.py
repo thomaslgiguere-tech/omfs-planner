@@ -13,7 +13,7 @@ ou à la main :  python3 segmentation/install.py
      dans segmentation/model/ ;
   6. le code des repères IA (ALI-CBCT, DCBIA, licence de type BSD de 3D Slicer) à un commit fixé, dans ali/ ;
   7. ses poids (un modèle par repère, ~13 Go, sommes SHA-256 vérifiées) dans segmentation/model/ALI/ ;
-  8. les poids d'AMASSS (même dépôt, même licence ; peau, voies aériennes, vertèbres, base du crâne ; 2,1 Go
+  8. les poids d'AMASSS (même dépôt, même licence ; peau, voies aériennes ; 2,1 Go
      téléchargés, ~1 Go gardé, somme SHA-256 vérifiée) dans segmentation/model/AMASSS/ ;
   9. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
 
@@ -80,7 +80,7 @@ ALI_MODELS = MODEL / "ALI"
 AMASSS_URL = f"{ALI_REPO}/releases/download/AMASSS_CBCT/AMASSS_Models.zip"
 AMASSS_SIZE = 2078744372
 AMASSS_SHA256 = "5efb7ad39ff2720f9f6e0eb35d623f47bf46eadc3246d085e83af7368562fa61"
-AMASSS_STRUCTURES = ("SKIN", "UAW", "CV", "CB")
+AMASSS_STRUCTURES = ("SKIN", "UAW")
 AMASSS_MODELS = MODEL / "AMASSS"
 
 IMPORT_TEST = ("import torch, nnunetv2, SimpleITK, nrrd, scipy, monai, itk, dicom2nifti, vtk; "
@@ -254,7 +254,7 @@ def amasss_ready():
 
 
 def get_amasss_weights():
-    step(8, "poids d'AMASSS : peau, voies aériennes, vertèbres, base du crâne (2,1 Go la première fois)")
+    step(8, "poids d'AMASSS : peau, voies aériennes (2,1 Go la première fois)")
     if amasss_ready():
         say(f"déjà là : {AMASSS_MODELS}")
         return

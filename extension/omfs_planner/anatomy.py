@@ -1,10 +1,10 @@
-"""Skin, airway, cervical vertebrae and cranial base by AI (AMASSS, segmentation/anatomy_ai.py), in the background.
+"""Skin and airway by AI (AMASSS, segmentation/anatomy_ai.py), in the background.
 
 Third job of "Démarrer", after the segmentation and the AI landmarks (one model at a time on the GPU): it waits
 until neither runs. The result lies next to the CBCT (<base>_anatomie_ia.json + one STL per structure) and is
-reused by the next "Démarrer". Nothing enters the plan when it ends: "Importer peau, voies aériennes, vertèbres"
-imports the surfaces (raw coordinates, locked, CBCT data never modified) and places the two vertebra landmarks
-it found (Od, superior atlas arch) as AI landmarks, never over one placed by hand.
+reused by the next "Démarrer". Nothing enters the plan when it ends: "Importer peau et voies aériennes" imports
+the surfaces (raw coordinates, locked, CBCT data never modified). Vertebrae and cranial base were dropped
+(2026-12-04): their landmarks are clicked on the CBCT slices; older results listing them are read, those skipped.
 """
 
 import json
@@ -16,12 +16,11 @@ from pathlib import Path
 
 import bpy
 
-from . import landmarks, locking, mesh_io, params
+from . import locking, mesh_io, params
 
 MADE_BY = "IA AMASSS"          # obj.omfs.made_by of the imported surfaces (not picked as osteotomy / registration bone)
 # AMASSS code -> (object name, role)
-OBJECTS = {"SKIN": ("Peau", 'SKIN'), "UAW": ("Voies aériennes", 'AIRWAY'),
-           "CV": ("Vertèbres cervicales", 'BONE'), "CB": ("Base du crâne", 'BONE')}
+OBJECTS = {"SKIN": ("Peau", 'SKIN'), "UAW": ("Voies aériennes", 'AIRWAY')}
 
 
 def result_path(cbct):
@@ -92,7 +91,7 @@ def poll():
     code = _Job.process.returncode
     if code == 0 and _Job.result is not None and Path(_Job.result).exists():
         props.status, props.message = 'READY', ""
-        new_case._notify("Peau, voies aériennes et vertèbres prêtes : panneau Nouveau cas > Importer")
+        new_case._notify("Peau et voies aériennes prêtes : panneau Nouveau cas > Importer")
     else:
         props.status = 'FAILED'
         props.message = new_case.last_log_line(_Job.log) or f"anatomy_ai.py s'est arrêté (code {code})"
@@ -128,9 +127,9 @@ def start_case(scene, cbct, force=False):
         return "anatomie IA non installée"
     props.status, props.message = 'WAITING', ""
     if new_case.running() or new_case.landmarks_running() or scene.omfs_case.lm_status == 'WAITING':
-        return "peau et vertèbres après les repères"
+        return "peau et voies aériennes après les repères"
     start(scene, cbct)
-    return "peau et vertèbres lancées"
+    return "peau et voies aériennes lancées"
 
 
 def start_when_free(scene):
@@ -157,8 +156,7 @@ def imported(scene):
 
 
 def import_result(scene, result):
-    """The surfaces into the plan (each replaces the one imported before) and the vertebra landmarks.
-    Returns (names imported, landmark ids placed)."""
+    """The surfaces into the plan (each replaces the one imported before). Returns the names imported."""
     data = read(result)
     folder = Path(result).parent
     done = imported(scene)
@@ -190,19 +188,7 @@ def import_result(scene, result):
             obj.show_transparent = True
         locking.set_locked(obj, True)
         names.append(name)
-    placed = []
-    for landmark_id, point in data.get("omfs", {}).items():
-        if landmark_id not in landmarks.BY_ID:
-            continue
-        existing = landmarks.find(scene, landmark_id)
-        if existing is not None and existing.omfs.made_by != landmarks.AI_TAG:
-            continue                                # placed by hand: kept
-        from mathutils import Vector
-        point = Vector(point)
-        landmarks.place(scene, landmark_id, point, landmarks.nearest_surface(scene, point),
-                        made_by=landmarks.AI_TAG)
-        placed.append(landmark_id)
-    return names, placed
+    return names
 
 
 def airway_volume(scene):
@@ -213,10 +199,9 @@ def airway_volume(scene):
 # --- Operators ------------------------------------------------------------------------------------
 
 class OMFS_OT_anatomy_import(bpy.types.Operator):
-    """Importer la peau, les voies aériennes (le pharynx, sans l'air de la bouche), les vertèbres cervicales et la
-    base du crâne trouvées par l'IA, verrouillées ; Od et l'arc de l'atlas deviennent des repères IA (orange)"""
+    """Importer la peau et les voies aériennes (le pharynx, sans l'air de la bouche) trouvées par l'IA, verrouillées"""
     bl_idname = "omfs.anatomy_import"
-    bl_label = "Importer peau, voies aériennes, vertèbres"
+    bl_label = "Importer peau et voies aériennes"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -226,21 +211,18 @@ class OMFS_OT_anatomy_import(bpy.types.Operator):
     def execute(self, context):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
-        names, placed = import_result(context.scene, ready(context.scene))
+        names = import_result(context.scene, ready(context.scene))
         if not names:
             self.report({'ERROR'}, "Aucune surface dans le résultat")
             return {'CANCELLED'}
-        text = ", ".join(names) + " importé(s)"
-        if placed:
-            text += " ; repères IA : " + ", ".join(landmarks.BY_ID[k][1] for k in placed)
-        self.report({'INFO'}, text)
+        self.report({'INFO'}, ", ".join(names) + " importé(s)")
         return {'FINISHED'}
 
 
 class OMFS_OT_anatomy_run(bpy.types.Operator):
-    """Calculer (de nouveau) la peau, les voies aériennes et les vertèbres par IA sur le CBCT du cas"""
+    """Calculer (de nouveau) la peau et les voies aériennes par IA sur le CBCT du cas"""
     bl_idname = "omfs.anatomy_run"
-    bl_label = "Calculer peau et vertèbres (IA)"
+    bl_label = "Calculer peau et voies aériennes (IA)"
 
     def execute(self, context):
         from . import new_case
@@ -257,7 +239,7 @@ class OMFS_OT_anatomy_run(bpy.types.Operator):
 
 
 class OMFS_OT_anatomy_cancel(bpy.types.Operator):
-    """Arrêter le calcul de la peau et des vertèbres"""
+    """Arrêter le calcul de la peau et des voies aériennes"""
     bl_idname = "omfs.anatomy_cancel"
     bl_label = "Arrêter"
 
@@ -268,10 +250,9 @@ class OMFS_OT_anatomy_cancel(bpy.types.Operator):
 
 class OMFS_AnatomyProperties(bpy.types.PropertyGroup):
     enabled: bpy.props.BoolProperty(
-        name="Peau, voies aériennes, vertèbres par IA", default=True,
-        description="AMASSS en arrière-plan après les repères IA (~8 min) : peau (profil), voies aériennes, "
-                    "vertèbres cervicales (Od, arc de l'atlas) et base du crâne. Rien n'entre dans le plan avant "
-                    "« Importer »")
+        name="Peau et voies aériennes par IA", default=True,
+        description="AMASSS en arrière-plan après les repères IA (~4 min) : peau (profil) et voies aériennes "
+                    "(pharynx). Rien n'entre dans le plan avant « Importer »")
     status: bpy.props.EnumProperty(items=(('NONE', "", ""), ('WAITING', "Après les repères", ""),
                                           ('RUNNING', "En cours", ""), ('READY', "Prête", ""),
                                           ('FAILED', "Échec", "")))

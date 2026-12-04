@@ -86,7 +86,7 @@ def components():
         ("model", "Poids DentalSegmentator", (folder / CHECKPOINT).exists(), str(folder / "model"), 'install'),
         ("landmarks", "Repères IA (ALI-CBCT : code et poids)", new_case.landmark_tool_problem() is None,
          new_case.landmark_tool_problem() or str(folder / "model" / "ALI"), 'install'),
-        ("anatomy", "Peau, voies aériennes, vertèbres (AMASSS : code et poids)", anatomy.tool_problem() is None,
+        ("anatomy", "Peau et voies aériennes (AMASSS : code et poids)", anatomy.tool_problem() is None,
          anatomy.tool_problem() or str(folder / "model" / "AMASSS"), 'install'),
         ("git", "git (mises à jour)", m["git"] and (repo() / ".git").exists(),
          "dossier cloné avec git" if (repo() / ".git").exists() else "pas un clone git",

@@ -245,18 +245,18 @@ def draw_anatomy_status(layout, context):
     props = context.scene.omfs_anatomy
     if anatomy.running():
         row = layout.row()
-        row.label(text=f"Peau et vertèbres (IA) en cours · {_elapsed(time.time() - props.started)}", icon='SORTTIME')
+        row.label(text=f"Peau et voies aériennes (IA) en cours · {_elapsed(time.time() - props.started)}", icon='SORTTIME')
         row.operator("omfs.anatomy_cancel", text="", icon='CANCEL')
         if props.message:
             draw_text(layout, context, props.message)
     elif props.status == 'WAITING':
-        layout.label(text="Peau et vertèbres (IA) : après les repères", icon='TIME')
+        layout.label(text="Peau et voies aériennes (IA) : après les repères", icon='TIME')
     elif anatomy.ready(context.scene) is not None:
         done = anatomy.imported(context.scene)
         row = layout.row()
         row.scale_y = 1.2 if not done else 1.0
         if done:
-            row.operator("omfs.anatomy_import", icon='IMPORT', text="Réimporter peau, voies aériennes, vertèbres")
+            row.operator("omfs.anatomy_import", icon='IMPORT', text="Réimporter peau et voies aériennes")
         else:
             row.operator("omfs.anatomy_import", icon='IMPORT')
         if anatomy.read(anatomy.ready(context.scene)).get("peau_coupee"):
@@ -270,7 +270,7 @@ def draw_anatomy_status(layout, context):
     elif props.status == 'FAILED' and props.message:
         col = layout.column()
         col.alert = True
-        draw_text(col, context, "Peau et vertèbres (IA) : " + props.message)
+        draw_text(col, context, "Peau et voies aériennes (IA) : " + props.message)
 
 
 def draw_new_case(context, layout):
@@ -303,7 +303,7 @@ def draw_new_case(context, layout):
     an_problem = anatomy.tool_problem()
     row.enabled = an_problem is None
     row.prop(context.scene.omfs_anatomy, "enabled",
-             text="Peau, voies aériennes, vertèbres par IA" + ("" if an_problem is None else " (non installé)"))
+             text="Peau et voies aériennes par IA" + ("" if an_problem is None else " (non installé)"))
     if not (existing and case.reuse) and new_case.tool_problem():
         missing = box.column()
         if installation.installing():
