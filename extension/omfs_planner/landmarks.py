@@ -259,8 +259,8 @@ def object_face_hit(context, region, mouse, obj):
 
 
 class OMFS_OT_place_landmark(bpy.types.Operator):
-    """Click on a surface to place this landmark, then the next missing ones of its group follow click after
-    click (Esc or right-click to stop)"""
+    """Click on a surface, or on a CBCT slice (Coupes), to place this landmark, then the next missing ones of its
+    group follow click after click (Esc or right-click to stop)"""
     bl_idname = "omfs.place_landmark"
     bl_label = "Place Landmark"
     bl_options = {'REGISTER', 'UNDO'}
@@ -270,7 +270,7 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         lm = BY_ID.get(properties.landmark_id)
-        return f"Click on the surface to place {lm[1]}: {lm[2]}" if lm else cls.__doc__
+        return f"Click on the surface or on a slice to place {lm[1]}: {lm[2]}" if lm else cls.__doc__
 
     def invoke(self, context, event):
         if self.landmark_id not in BY_ID:
@@ -299,7 +299,8 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
             self.show_mandibles(context)
         name = BY_ID[landmark_id][1]
         hidden = "   (mandible hidden: click the root apex)" if self.hidden else ""
-        self.area.header_text_set(f"Click on the surface to place {name}{hidden}   |   Esc / right-click: stop")
+        self.area.header_text_set(f"Click on the surface or on a slice to place {name}{hidden}   |   "
+                                  "Esc / right-click: stop")
         self.area.tag_redraw()
 
     def show_mandibles(self, context):
@@ -323,29 +324,39 @@ class OMFS_OT_place_landmark(bpy.types.Operator):
             return {'CANCELLED'}
 
     def handle(self, context, event):
+        from . import slice_viewer
+        on_slice = slice_viewer.slice_under_mouse(context.window, event)
+        if event.type == 'RIGHTMOUSE' and on_slice is not None:
+            return {'PASS_THROUGH'}   # right drag on a slice: window / level, as usual
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             self.finish(context)
             return {'FINISHED'}       # the landmarks already placed stay (and stay undoable)
         if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
-            under_mouse = viewport_region_under_mouse(self.area, event)
-            if under_mouse is None:
-                return {'PASS_THROUGH'}   # click in the sidebar or elsewhere: let it through
-            result = surface_hit(context, *under_mouse)
-            if result is None:
-                self.report({'WARNING'}, "No surface under the mouse: click on a mesh")
-                return {'RUNNING_MODAL'}
-            location, surface = result
+            if on_slice is not None:          # on a slice: the point clicked, at the slice's depth
+                location = slice_viewer.point_on_slice(on_slice[0], event)
+                surface = nearest_surface(context.scene, location)     # information only: may be far
+                where = "on the slice"
+            else:
+                under_mouse = viewport_region_under_mouse(self.area, event)
+                if under_mouse is None:
+                    return {'PASS_THROUGH'}   # click in the sidebar or elsewhere: let it through
+                result = surface_hit(context, *under_mouse)
+                if result is None:
+                    self.report({'WARNING'}, "No surface under the mouse: click on a mesh or on a slice")
+                    return {'RUNNING_MODAL'}
+                location, surface = result
+                where = f"on {surface.name}"
             placed = BY_ID[self.landmark_id][1]
             place(context.scene, self.landmark_id, location, surface)
             following = next_missing(context.scene, self.landmark_id)
             if following is None:
                 self.finish(context)
-                self.report({'INFO'}, f"{placed} placed on {surface.name}")
+                self.report({'INFO'}, f"{placed} placed {where}")
                 return {'FINISHED'}
-            self.report({'INFO'}, f"{placed} placed on {surface.name}; next: {BY_ID[following][1]}")
+            self.report({'INFO'}, f"{placed} placed {where}; next: {BY_ID[following][1]}")
             self.start(context, following)
             return {'RUNNING_MODAL'}
-        return {'PASS_THROUGH'}   # orbit, pan and zoom keep working while placing
+        return {'PASS_THROUGH'}   # orbit, pan and zoom (and the slices' wheel) keep working while placing
 
 
 class OMFS_OT_delete_landmark(bpy.types.Operator):

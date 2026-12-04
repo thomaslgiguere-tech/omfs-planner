@@ -503,6 +503,10 @@ class OMFS_PT_landmarks(bpy.types.Panel):
         to_check = landmarks.ai_to_check(context.scene)
         if to_check:
             box.label(text=f"{len(to_check)} repères IA à vérifier (orange) : Redo pour corriger", icon='INFO')
+        from . import slice_viewer
+        slices_open = slice_viewer.S.volume is not None
+        if slices_open:
+            box.label(text="Coupes ouvertes : Place, puis clic sur une coupe (à sa profondeur)", icon='INFO')
         group = None
         for landmark_id, name, _description, lm_group in landmarks.LANDMARKS:
             if lm_group != group:
@@ -516,6 +520,8 @@ class OMFS_PT_landmarks(bpy.types.Panel):
                               icon='RESTRICT_SELECT_OFF')
             op.landmark_id = landmark_id
             if obj:
+                if slices_open:
+                    row.operator("omfs.slices_goto", text="", icon='ZOOM_SELECTED').landmark_id = landmark_id
                 row.operator("omfs.delete_landmark", text="", icon='X').landmark_id = landmark_id
         if landmarks.all_landmarks(context.scene):
             visible = landmarks.landmarks_visible(context.scene)

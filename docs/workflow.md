@@ -167,6 +167,10 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 - The landmark list is the surgeon's cephalometric guide (docs/cephalometric_landmarks.md, 2026-12-04): ALI-CBCT
   places 48 of them (hinge axis computed between its condylar poles); the others are clicked, on a surface or on
   a slice of the Coupes (vertebrae and cranial base: on the slices, there is no surface for them).
+- Coupes open: "Place" then a click on a slice puts the landmark at that point of the slice (its depth is the
+  slice's; scroll to the right slice first, the wheel keeps working while placing). Landmarks within 1.5 mm of a
+  slice are drawn on it (green, orange for the AI). The zoom icon next to a placed landmark brings the three slices
+  through it, to check it on the gray image.
 - Nuances: (add here)
 
 ## Step 4. Define the osteotomy

@@ -112,6 +112,7 @@ Blender term → what it actually does → closest Meshmixer equivalent. Grows w
 | **Cut edge** *(OMFS Planner)* | Confection de guide > 5: a Boolean Difference with a hidden box filling one side of the osteotomy plane, so the guide's edge lies exactly on the cut and guides the saw. Re-click after changing the cut. | Edit > Plane Cut. |
 | **3D Viewport** | The editor showing the 3D scene. | The main Meshmixer view. |
 | **Editor / Area** | Blender's window is split into areas, and each area shows one editor (3D Viewport, Outliner, ...). | None (Meshmixer has a single fixed layout). |
+| **Area split / Close Area** | View > Area > Vertical / Horizontal Split cuts one area in two (both show the same editor); dragging the border resizes them; Close Area gives the room back to the neighbour. The Coupes use it: three small slice views split off the 3D view, nothing changes in the meshes. | None. |
 | **Region** | A part of an area: header, toolbar (T), sidebar (N), main view. | None. |
 | **Header** | The strip of menus at the top of each area. | The top menu bar. |
 | **Top bar** | The very top of the window: File/Edit menus, workspace tabs. | The top menu bar. |

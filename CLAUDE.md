@@ -90,7 +90,8 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   volume_ui.py               "Segmentation (.nrrd)" entry (OMFS tab) and the "Segmentation" tab
   slice_core.py              slice viewer core, numpy only: grayscale NRRD (LPS), trilinear reslicing, window / level,
                              mesh section by a plane (tests: python3 tests/test_slice_core.py)
-  slice_viewer.py            Coupes: CBCT in Quad View (axial / sagittal / coronal + 3D), mesh contours in colour,
+  slice_viewer.py            Coupes: three small slice views (axial / sagittal / coronal, split areas) + large free 3D view,
+                             mesh contours and nearby landmarks on the slices, landmarks clicked on a slice,
                              mouse modal (wheel, left + right scroll, crosshair, window / level); draft, docs/slice_viewer.md
   point_balls.py             clicked points (landmarks, splint points, osteotomy lines) drawn as solid shaded balls
   anatomy.py                 third background job of Nouveau cas (after the AI landmarks): AMASSS skin and airway

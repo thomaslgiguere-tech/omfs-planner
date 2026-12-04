@@ -319,7 +319,11 @@ CASE_SEGMENTATION_MODE = 'PRECISE'  # Nouveau cas: 'PRECISE' (~20-30 min, as the
 CASE_POLL_INTERVAL = 1.0        # s between two looks at the background segmentation
 AI_LANDMARKS_DEVICE = "mps"     # ALI-CBCT: "mps" (GPU, ~3 min on the M5 Pro) or "cpu" (~5 min); same landmarks
 SLICE_PIXEL = 0.0               # mm per slice pixel; 0 = the volume's smallest voxel spacing (no detail lost)
-SLICE_FIT = 0.9                 # view distance of a slice quarter, as a share of the volume's largest extent
+SLICE_FIT = 0.9                 # view distance of a slice view, as a share of the volume's largest extent
+SLICE_COLUMN_FACTOR = 0.3       # share of the 3D viewport's width given to the column of three slice views (left)
+SLICE_RECT_TOLERANCE = 0.02     # a saved file's slice views found again by their rectangle (share of the window)
+SLICE_LANDMARK_MM = 1.5         # a landmark closer than this to a slice is drawn on it (dot + name)
+SLICE_LANDMARK_RADIUS = 5.0     # px, the dot of a landmark on a slice
 SLICE_SCROLL_PIXELS = 4         # mouse pixels per slice, left + right buttons held
 SLICE_TRACKPAD_PIXELS = 6       # trackpad pixels per slice (two-finger swipe)
 SLICE_DRAG_THRESHOLD = 4        # px before a left drag moves the crosshair (left then right = scroll, not a move)

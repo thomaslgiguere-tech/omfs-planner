@@ -7,8 +7,15 @@ the segments, screws, guides) follow the real image. No volume rendering: the ST
 ## Use
 
 OMFS tab > **Coupes (CBCT)** > *Ouvrir un CBCT (coupes)…*: a DICOM folder (go into it, Accept without picking a
-file), one .dcm of the series, or a .nrrd / .nii / .mha. The 3D viewport switches to Quad View (Ctrl Alt Q):
-axial top left, sagittal bottom left, coronal bottom right, 3D top right (Slicer's Four-Up).
+file), one .dcm of the series, or a .nrrd / .nii / .mha. The 3D viewport is split (surgeon, 2026-12-04): a column
+of three small slice views on the left (axial, sagittal, coronal, top to bottom; real Blender areas, borders
+draggable) and the large 3D view on the right, free (orbit, pan, zoom). The old Quad View locked every quarter in
+Blender 5.2, the 3D one included. "Fermer les coupes" closes the three views (bottom first, so the large view takes
+their room back). A file saved with them open gets them closed at load (rectangles remembered on the screen).
+
+Landmarks: within `SLICE_LANDMARK_MM` (1.5 mm) of a slice they are drawn on it (dot + name, green / orange AI).
+Landmarks panel: "Place", then a click on a slice places the landmark at that point, at the slice's depth; the zoom
+icon of a placed landmark brings the crosshair (the three slices) to it.
 
 | In a slice | Does |
 |---|---|
@@ -29,9 +36,9 @@ Corner text: slice number, depth (mm), window / level, position and gray value u
   anchored to the volume bounds, window / level, mesh / plane section. Tested by `python3 tests/test_slice_core.py`:
   spheres at known LPS positions found on all three views within half a voxel, NRRD round trip, RAS header,
   slice stepping on the voxel grid, cube section length.
-- `slice_viewer.py` (Blender): Quad View set up with Blender's Bottom / Front / Right views (= radiological axial,
+- `slice_viewer.py` (Blender): three split areas set up with Blender's Bottom / Front / Right views (= radiological axial,
   coronal, sagittal), POST_VIEW draw handler (slice texture on top in the quarters, the three planes among the
-  meshes in the 3D quarter, coloured contours, crosshair), POST_PIXEL text, one modal operator for the mouse
+  meshes in the 3D view, coloured contours, crosshair), POST_PIXEL text, one modal operator for the mouse
   (events outside the slice quarters pass through). Parameters at the end of params.py (`SLICE_*`, `DICOM_*`).
 
 ## Not checked yet (first run in Blender)

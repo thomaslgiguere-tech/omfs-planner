@@ -1,21 +1,25 @@
-"""Coupes: a DICOM-style slice viewer in the 3D view. The 3D viewport is split into Blender's Quad View: three
-locked orthographic quarters show the CBCT in grayscale (axial, sagittal, coronal, like 3D Slicer's Four-Up), the
-fourth stays the ordinary 3D view, where the three slice planes are drawn among the meshes.
+"""Coupes: a DICOM-style slice viewer next to the 3D view. The 3D viewport is split (2026-12-04, surgeon's choice):
+a column of three small locked orthographic views on the left shows the CBCT in grayscale (axial, sagittal,
+coronal, top to bottom), the large view on the right stays the ordinary 3D view (orbit, pan, zoom), where the three
+slice planes are drawn among the meshes. The column is made of real Blender areas: its borders can be dragged.
 Every visible mesh of the scene (bone, teeth, nerve, scans, segments, guides...) is drawn on each slice as a
 contour in its own colour: the check that the AI segmentation follows the gray image.
 
 DRAFT (2026-11-21), see docs/slice_viewer.md. Strictly non-destructive and memory-only, like volume_scene.py:
 the volume is patient data, it is never written into the .blend; slices are drawn by draw handlers, no objects.
 
-Mouse in a slice quarter (one modal operator, events elsewhere pass through):
+Mouse in a slice view (one modal operator, events elsewhere pass through):
   wheel                    next / previous slice (trackpad: two-finger swipe)
   left + right held, drag  scroll along the view's slices (up = next)
   left click / drag        move the crosshair (the two other slices follow)
   right drag               window (horizontal) / level (vertical)
   Ctrl + wheel             zoom          middle drag   pan
 
-Blender concepts: Quad View (View > Area > Toggle Quad View, Ctrl Alt Q) splits one 3D viewport into four
-regions; a draw handler is Python code that draws in a viewport each time it redraws (nothing is added to the
+Landmarks: "Place" then a click on a slice puts the landmark on that slice (depth = the slice's), see landmarks.py;
+landmarks near a slice are drawn on it.
+
+Blender concepts: an area is one editor of the window (View > Area > Vertical / Horizontal Split makes two of
+one; dragging the border between two areas resizes them); a draw handler is Python code that draws in a viewport each time it redraws (nothing is added to the
 scene); a modal operator is a tool that keeps receiving the mouse until it ends. No Meshmixer equivalent
 (Meshmixer has no CT viewer).
 """
@@ -37,8 +41,7 @@ from mathutils import Vector
 from . import params, roles, slice_core as sc
 from .ui import draw_text
 
-# Reading order of the three locked quarters (Slicer's Four-Up: red axial top left, yellow sagittal bottom
-# left, green coronal bottom right, 3D top right).
+# The three slice views, top to bottom of the column (Slicer's colours: red axial, yellow sagittal, green coronal).
 QUARTERS = ('AXIAL', 'SAGITTAL', 'CORONAL')
 BLENDER_AXIS = {'AXIAL': 'BOTTOM', 'CORONAL': 'FRONT', 'SAGITTAL': 'RIGHT'}   # same screen axes as slice_core.VIEWS
 LABELS = {'AXIAL': "Axiale", 'CORONAL': "Coronale", 'SAGITTAL': "Sagittale"}
@@ -49,8 +52,10 @@ AXIS_LETTERS = ("R", "L", "A", "P", "I", "S")   # -x, +x, -y, +y, -z, +z in LPS
 
 class _State:
     volume = None          # slice_core.Volume: memory only
-    area = 0               # as_pointer() of the 3D viewport in Quad View
-    regions = {}           # RegionView3D.as_pointer() -> view, for the three locked quarters
+    area = 0               # as_pointer() of the large 3D view (free)
+    slice_areas = []       # [(area pointer, view)]: the column of slice views, top to bottom
+    regions = {}           # RegionView3D.as_pointer() -> view, for the three slice views
+    layout_step = 0        # area splits done so far (one per timer tick: a new area has no size before)
     wl_unit = 1.0          # gray values per mouse pixel for window / level
     modal = False
     hover = None           # (rv3d pointer, LPS point, gray value) under the mouse
@@ -66,7 +71,7 @@ _handles = []
 
 
 def _reset():
-    S.volume, S.area, S.regions, S.hover = None, 0, {}, None
+    S.volume, S.area, S.slice_areas, S.regions, S.hover, S.layout_step = None, 0, [], {}, None, 0
     S.images, S.textures, S.triangles, S.contours = {}, {}, {}, {}
 
 
@@ -98,30 +103,43 @@ def settings(context=None):
 
 # --- Viewer area and regions ------------------------------------------------------------------------------------
 
-def _viewer():
-    """(window, area) of the viewer's 3D viewport, or None."""
-    if not S.area:
+def _find_area(pointer):
+    """(window, area) of an area pointer, or None (closed by hand, or another file)."""
+    if not pointer:
         return None
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
-            if area.as_pointer() == S.area:
+            if area.as_pointer() == pointer:
                 return window, area
     return None
 
 
-def _quarters(area):
-    """[(region, view)] of the viewer's locked quarters."""
+def _viewer():
+    """(window, area) of the large 3D view, or None."""
+    return _find_area(S.area)
+
+
+def _slice_views():
+    """[(window, area, view)] of the slice views still open, top to bottom."""
     found = []
-    for region in area.regions:
-        if region.type == 'WINDOW' and region.data and region.data.as_pointer() in S.regions:
-            found.append((region, S.regions[region.data.as_pointer()]))
+    for pointer, view in S.slice_areas:
+        hit = _find_area(pointer)
+        if hit:
+            found.append((hit[0], hit[1], view))
+    return found
+
+
+def _quarters(_area=None):
+    """[(region, view)] of the slice views' main regions."""
+    found = []
+    for _window, area, _view in _slice_views():
+        for region in area.regions:
+            if region.type == 'WINDOW' and region.data and region.data.as_pointer() in S.regions:
+                found.append((region, S.regions[region.data.as_pointer()]))
     return found
 
 
 def _redraw():
-    hit = _viewer()
-    if hit:
-        hit[1].tag_redraw()
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
             if area.type == 'VIEW_3D':
@@ -129,12 +147,11 @@ def _redraw():
 
 
 def _sync_depths():
-    """Keep each quarter's view centre on its slice (depth only: the user's pan is kept)."""
-    hit = _viewer()
-    if not hit or S.volume is None:
+    """Keep each slice view's centre on its slice (depth only: the user's pan is kept)."""
+    if S.volume is None:
         return
     center = Vector(settings().center)
-    for region, view in _quarters(hit[1]):
+    for region, view in _quarters():
         scroll = Vector(sc.axes(view)[3])
         rv3d = region.data
         loc = Vector(rv3d.view_location)
@@ -271,7 +288,7 @@ def _draw_view():
     view = S.regions.get(context.region_data.as_pointer())
     center = np.array(prefs.center)
     try:
-        if view:                       # a slice quarter: the slice on top of everything, contours, crosshair
+        if view:                       # a slice view: the slice on top of everything, contours, crosshair
             texture, corners = _texture(view, prefs)
             _draw_quad(texture, corners, on_top=True)
             if prefs.show_contours:
@@ -333,16 +350,57 @@ def _draw_text():
                          ((0, 1, 0), (w / 2, h - pad - size * 4.5)), ((0, -1, 0), (w / 2, pad))):
         blf.position(0, x, y, 0)
         blf.draw(0, _screen_letter(rv3d, axis))
+    _draw_landmarks(context, view, region, rv3d, center, size)
+
+
+def landmarks_near(scene, view, center):
+    """[(object, LPS location)] of the visible landmarks within SLICE_LANDMARK_MM of a view's slice."""
+    from . import landmarks
+    normal = np.array(sc.axes(view)[2])
+    depth = float(np.dot(center, normal))
+    found = []
+    for obj in landmarks.all_landmarks(scene):
+        if obj.hide_get() or obj.hide_viewport:     # not visible_get(): the slice view hides Empties itself
+            continue
+        location = np.array(obj.matrix_world.translation)
+        if abs(float(np.dot(location, normal)) - depth) <= params.SLICE_LANDMARK_MM:
+            found.append((obj, location))
+    return found
+
+
+def _draw_landmarks(context, view, region, rv3d, center, size):
+    """Landmarks on (or close to) this slice: a dot in their ball colour (green, orange for the AI) + name."""
+    from . import point_balls
+    near = landmarks_near(context.scene, view, center)
+    if not near:
+        return
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    radius = params.SLICE_LANDMARK_RADIUS * context.preferences.system.ui_scale
+    ring = [(np.cos(a), np.sin(a)) for a in np.linspace(0, 2 * np.pi, 17)]
+    gpu.state.blend_set('ALPHA')
+    for obj, location in near:
+        xy = view3d_utils.location_3d_to_region_2d(region, rv3d, Vector(location))
+        if xy is None:
+            continue
+        colour = tuple(point_balls.ball_colour(obj))[:3] + (1.0,)
+        batch = batch_for_shader(shader, 'TRI_FAN', {"pos": [(xy.x, xy.y)] + [(xy.x + radius * c, xy.y + radius * s_)
+                                                                             for c, s_ in ring]})
+        shader.bind()
+        shader.uniform_float("color", colour)
+        batch.draw(shader)
+        blf.color(0, *colour)
+        blf.position(0, xy.x + radius + 3, xy.y + 3, 0)
+        blf.draw(0, obj.name)
+    gpu.state.blend_set('NONE')
 
 
 # --- Mouse --------------------------------------------------------------------------------------------------------
 
 def _under_mouse(window, event):
-    """(region, view) of the slice quarter under the mouse, or None."""
-    hit = _viewer()
-    if not hit or hit[0] != window:
+    """(region, view) of the slice view under the mouse, or None."""
+    if S.volume is None or not any(w == window for w, _a, _v in _slice_views()):
         return None
-    for region, view in _quarters(hit[1]):
+    for region, view in _quarters():
         if region.x <= event.mouse_x < region.x + region.width and region.y <= event.mouse_y < region.y + region.height:
             return region, view
     return None
@@ -351,6 +409,16 @@ def _under_mouse(window, event):
 def _mouse_point(region, event, center):
     coord = (event.mouse_x - region.x, event.mouse_y - region.y)
     return np.array(view3d_utils.region_2d_to_location_3d(region, region.data, coord, Vector(center)))
+
+
+def slice_under_mouse(window, event):
+    """(region, view) of the slice view under the mouse, or None (public: landmarks.py places on the slices)."""
+    return _under_mouse(window, event)
+
+
+def point_on_slice(region, event):
+    """The LPS point under the mouse on that slice view's slice: in the image plane, at the slice's depth."""
+    return Vector(_mouse_point(region, event, settings().center))
 
 
 class OMFS_OT_slices_mouse(bpy.types.Operator):
@@ -373,19 +441,21 @@ class OMFS_OT_slices_mouse(bpy.types.Operator):
         return {'FINISHED'}
 
     def modal(self, context, event):
-        if S.volume is None or _viewer() is None:
+        if S.volume is None:
             return self.finish()
-        area = _viewer()[1]
-        if not area.spaces.active.region_quadviews:          # Quad View turned off by hand: the viewer ends
+        open_views = _slice_views()
+        if not open_views:                     # the slice views were all closed by hand: the viewer ends
             _reset()
+            _redraw()
             return self.finish()
         hit = self.target if self.mode else _under_mouse(context.window, event)
         if hit is None:
             if S.hover:
                 S.hover = None
-                area.tag_redraw()
+                _redraw()
             return {'PASS_THROUGH'}
         region, view = hit
+        area = next((a for _w, a, _v in open_views if region in a.regions[:]), open_views[0][1])
         prefs = settings(context)
         center = np.array(prefs.center)
         kind, value = event.type, event.value
@@ -512,21 +582,85 @@ def _main_region(area):
     return max((r for r in area.regions if r.type == 'WINDOW'), key=lambda r: r.width * r.height)
 
 
-def _setup_quarters(tries=[0]):
-    """Timer, once Quad View exists: give each locked quarter its view (Blender's Bottom / Front / Right are the
-    radiological axial / coronal / sagittal), centre it on the volume, start the mouse operator."""
-    hit = _viewer()
-    if hit is None or S.volume is None:
-        return None
-    window, area = hit
+def _hide_chrome(window, area):
+    """A slice view shows the image only: no header, tool settings, toolbar, sidebar, grid, axes, 3D cursor, view
+    text, navigation gizmo or Empties (landmark names would show at every depth: landmarks near the slice are drawn
+    by _draw_landmarks). Region visibility is changed inside an override of its own window, screen and area (else
+    Blender crashes)."""
     space = area.spaces.active
-    quads = {rv3d.as_pointer() for rv3d in space.region_quadviews}
-    locked = [r for r in area.regions if r.type == 'WINDOW' and r.data and r.data.as_pointer() in quads]
-    if len(locked) < 3:
-        tries[0] += 1
-        return 0.1 if tries[0] < 30 else None
-    tries[0] = 0
-    locked.sort(key=lambda r: (-(r.y + r.height), r.x))
+    with bpy.context.temp_override(window=window, screen=window.screen, area=area):
+        space.show_region_header = False
+        space.show_region_toolbar = False
+        space.show_region_ui = False
+        space.show_region_tool_header = True        # off alone leaves it shown when the header was hidden first
+        space.show_region_tool_header = False
+    overlay = space.overlay
+    overlay.show_floor = overlay.show_axis_x = overlay.show_axis_y = overlay.show_cursor = False
+    overlay.show_text = overlay.show_stats = False
+    space.show_gizmo_navigate = False
+    space.show_object_viewport_empty = False
+
+
+def _remember_rects(window):
+    """The slice views' rectangles (shares of the window) on the screen: a file saved with them open gets them
+    closed at load (the volume, memory only, is not in the file)."""
+    w, h = max(window.width, 1), max(window.height, 1)
+    window.screen["omfs_slice_rects"] = [[a.x / w, a.y / h, a.width / w, a.height / h] for _w, a, _v in _slice_views()]
+
+
+def _build_layout():
+    """Timer, one split per tick (a new area has no size before the next redraw). Blender 5.2: a vertical split
+    at f gives the left part the share f, a horizontal split gives the bottom part the share f; which of the two
+    is the new area varies (mouse position), so the parts are told apart by position, never by which is new.
+      step 0: the 3D view -> slice column (left, SLICE_COLUMN_FACTOR) | large 3D view (right)
+      step 1: the column -> top 2/3 | coronal (bottom 1/3)
+      step 2: the top -> axial (top) | sagittal (middle)
+      then each slice view is set up, and the mouse operator started."""
+    if S.volume is None:
+        return None
+    step = S.layout_step
+    if step == 0:
+        hit = _viewer()
+        if hit is None:
+            return None
+        window, area = hit
+        before = {a.as_pointer() for a in window.screen.areas}
+        with bpy.context.temp_override(window=window, screen=window.screen, area=area):
+            bpy.ops.screen.area_split(direction='VERTICAL', factor=params.SLICE_COLUMN_FACTOR)
+        new = [a for a in window.screen.areas if a.as_pointer() not in before]
+        if not new:
+            return None
+        left, right = sorted((area, new[0]), key=lambda a: a.x)
+        S.slice_areas = [(left.as_pointer(), 'AXIAL')]       # the column, split again below
+        S.area = right.as_pointer()                          # the large 3D view
+    elif step in (1, 2):
+        hit = _find_area(S.slice_areas[0][0])
+        if hit is None:
+            return None
+        window, area = hit
+        before = {a.as_pointer() for a in window.screen.areas}
+        with bpy.context.temp_override(window=window, screen=window.screen, area=area):
+            bpy.ops.screen.area_split(direction='HORIZONTAL', factor=1 / 3 if step == 1 else 0.5)
+        new = [a for a in window.screen.areas if a.as_pointer() not in before]
+        if not new:
+            return None
+        top, bottom = sorted((area, new[0]), key=lambda a: -a.y)    # area.y: from the bottom of the window
+        S.slice_areas[0] = (top.as_pointer(), 'AXIAL')       # split again at step 2
+        # the lower part: coronal at step 1, sagittal (between axial and coronal) at step 2
+        S.slice_areas.insert(1, (bottom.as_pointer(), 'CORONAL' if step == 1 else 'SAGITTAL'))
+    else:
+        _setup_views()
+        return None
+    S.layout_step += 1
+    return 0.05
+
+
+def _setup_views():
+    """Each slice view gets its axis (Blender's Bottom / Right / Front are the radiological axial / sagittal /
+    coronal), orthographic, locked rotation, centred on the volume; then the mouse operator starts."""
+    views = _slice_views()
+    if not views or S.volume is None:
+        return
     prefs = settings()
     center = Vector(prefs.center)
     extent = float(np.ptp(S.volume.corners(), axis=0).max())
@@ -534,27 +668,48 @@ def _setup_quarters(tries=[0]):
     smooth, view_prefs.smooth_view = view_prefs.smooth_view, 0     # no animation: the location is set right after
     try:
         S.regions = {}
-        for region, view in zip(locked, QUARTERS):
+        for window, area, view in views:
+            _hide_chrome(window, area)
+            region = _main_region(area)
             rv3d = region.data
-            rv3d.lock_rotation = False          # Quad View locks its side views; unlock to choose the axis
+            rv3d.lock_rotation = False
             with bpy.context.temp_override(window=window, screen=window.screen, area=area, region=region):
                 bpy.ops.view3d.view_axis(type=BLENDER_AXIS[view])
-            rv3d.lock_rotation = True           # then no orbiting by mistake in a slice
+            rv3d.lock_rotation = True           # no orbiting by mistake in a slice
             rv3d.view_perspective = 'ORTHO'
             rv3d.view_location = center
             rv3d.view_distance = extent * params.SLICE_FIT
             S.regions[rv3d.as_pointer()] = view
     finally:
         view_prefs.smooth_view = smooth
-    with bpy.context.temp_override(window=window, screen=window.screen, area=area, region=_main_region(area)):
-        bpy.ops.omfs.slices_mouse('INVOKE_DEFAULT')
+    window = views[0][0]
+    _remember_rects(window)
+    big = _viewer()
+    if big is not None:
+        rv3d = _main_region(big[1]).data
+        rv3d.lock_rotation = False              # the large view is the free 3D view
+    if not S.modal:
+        area = big[1] if big else views[0][1]
+        with bpy.context.temp_override(window=window, screen=window.screen, area=area, region=_main_region(area)):
+            bpy.ops.omfs.slices_mouse('INVOKE_DEFAULT')
     _redraw()
-    return None
+
+
+def _close_slice_areas(window_areas):
+    """Close the slice views, bottom first: Blender gives a closed area's room to its best aligned neighbour, so
+    coronal joins sagittal, sagittal joins axial, and the full-height axial joins the large 3D view next to it."""
+    for window, area in sorted(window_areas, key=lambda wa: wa[1].y):
+        try:
+            with bpy.context.temp_override(window=window, screen=window.screen, area=area):
+                bpy.ops.screen.area_close()
+        except RuntimeError:
+            pass
 
 
 class OMFS_OT_slices_open(bpy.types.Operator):
     """Ouvrir un CBCT : un dossier DICOM (entrer dans le dossier, puis Accepter sans choisir de fichier), un .dcm
-    de la série, ou un volume .nrrd / .nii / .mha. La vue 3D passe en 4 vues : axiale, sagittale, coronale et 3D"""
+    de la série, ou un volume .nrrd / .nii / .mha. Trois petites vues de coupes (axiale, sagittale, coronale) à
+    gauche, la grande vue 3D à droite"""
     bl_idname = "omfs.slices_open"
     bl_label = "Ouvrir un CBCT (coupes)…"
 
@@ -585,27 +740,39 @@ class OMFS_OT_slices_open(bpy.types.Operator):
 
 
 def show_volume(context, window, area, volume):
-    """Put a loaded volume in the viewer: Quad View in this 3D viewport, window / level, crosshair at the centre.
-    Main thread only (load_volume, which has no bpy, may run in a worker thread: Nouveau cas does)."""
+    """Put a loaded volume in the viewer: three slice views split off this 3D viewport (or the ones already open
+    reused), window / level, crosshair at the centre. Main thread only (load_volume, which has no bpy, may run in
+    a worker thread: Nouveau cas does)."""
+    still_open = [(w, a, v) for w, a, v in _slice_views()] if S.volume is not None else []
+    big = S.area
     _reset()
     S.volume = volume
-    S.area = area.as_pointer()
     prefs = settings(context)
     w, l = sc.auto_window(volume, params.SLICE_WINDOW_PERCENTILES)
     S.wl_unit = w / 1000.0
     prefs.window, prefs.level = w, l
     prefs.center = volume.center()
-    if not area.spaces.active.region_quadviews:
-        with context.temp_override(window=window, screen=window.screen, area=area, region=_main_region(area)):
-            bpy.ops.screen.region_quadview()
-    bpy.app.timers.register(_setup_quarters, first_interval=0.05)
+    if len(still_open) == len(QUARTERS) and _find_area(big):      # a second CBCT: same views
+        S.area, S.slice_areas = big, [(a.as_pointer(), v) for _w, a, v in still_open]
+        S.layout_step = len(QUARTERS)
+    else:
+        if still_open:
+            _close_slice_areas([(w_, a) for w_, a, _v in still_open])
+        S.area = area.as_pointer()
+        if area.spaces.active.region_quadviews:          # Quad View of an older version: back to one view
+            with context.temp_override(window=window, screen=window.screen, area=area, region=_main_region(area)):
+                bpy.ops.screen.region_quadview()
+    if bpy.app.timers.is_registered(_build_layout):
+        bpy.app.timers.unregister(_build_layout)
+    bpy.app.timers.register(_build_layout, first_interval=0.05)
     size = " x ".join(str(s) for s in volume.shape)
     spacing = " x ".join(f"{s:.3g}" for s in volume.spacing)
     return f"CBCT {size} voxels de {spacing} mm (mémoire seulement, jamais dans le .blend)"
 
 
 class OMFS_OT_slices_close(bpy.types.Operator):
-    """Fermer les coupes : la vue 3D redevient une seule vue, le volume est retiré de la mémoire"""
+    """Fermer les coupes : les trois vues de coupes sont fermées, la vue 3D reprend leur place ; le volume est
+    retiré de la mémoire"""
     bl_idname = "omfs.slices_close"
     bl_label = "Fermer les coupes"
 
@@ -614,15 +781,34 @@ class OMFS_OT_slices_close(bpy.types.Operator):
         return S.volume is not None
 
     def execute(self, context):
-        hit = _viewer()
+        views = _slice_views()
         _reset()
-        if hit:
-            window, area = hit
-            if area.spaces.active.region_quadviews:
-                with context.temp_override(window=window, screen=window.screen, area=area,
-                                           region=_main_region(area)):
-                    bpy.ops.screen.region_quadview()
+        _close_slice_areas([(w, a) for w, a, _v in views])
+        for window in context.window_manager.windows:
+            if "omfs_slice_rects" in window.screen:
+                del window.screen["omfs_slice_rects"]
         _redraw()
+        return {'FINISHED'}
+
+
+class OMFS_OT_slices_goto(bpy.types.Operator):
+    """Coupes : les trois coupes passent par ce repère (pour le vérifier sur l'image grise)"""
+    bl_idname = "omfs.slices_goto"
+    bl_label = "Aller au repère"
+    bl_options = {'INTERNAL'}
+
+    landmark_id: bpy.props.StringProperty()
+
+    @classmethod
+    def poll(cls, context):
+        return S.volume is not None
+
+    def execute(self, context):
+        from . import landmarks
+        obj = landmarks.find(context.scene, self.landmark_id)
+        if obj is None:
+            return {'CANCELLED'}
+        settings(context).center = sc.clamp_center(S.volume, np.array(obj.matrix_world.translation))
         return {'FINISHED'}
 
 
@@ -699,8 +885,32 @@ def _on_load(*_args):
     _reset()       # another file, maybe another patient: never keep the volume
 
 
+def _close_saved_slices():
+    """Timer after a file is loaded: slice views saved in it (no volume any more) are closed."""
+    for window in bpy.context.window_manager.windows:
+        screen = window.screen
+        rects = screen.get("omfs_slice_rects")
+        if not rects:
+            continue
+        w, h = max(window.width, 1), max(window.height, 1)
+        tol = params.SLICE_RECT_TOLERANCE
+        doomed = [a for a in screen.areas if a.type == 'VIEW_3D' and any(
+            abs(a.x / w - r[0]) < tol and abs(a.y / h - r[1]) < tol and abs(a.width / w - r[2]) < tol
+            and abs(a.height / h - r[3]) < tol for r in rects)]
+        if len(doomed) < len([a for a in screen.areas if a.type == 'VIEW_3D']):     # never the last 3D view
+            _close_slice_areas([(window, a) for a in doomed])
+        del screen["omfs_slice_rects"]
+    return None
+
+
+@bpy.app.handlers.persistent
+def _on_loaded(*_args):
+    if not bpy.app.background:
+        bpy.app.timers.register(_close_saved_slices, first_interval=0.3)
+
+
 classes = (OMFS_SliceSettings, OMFS_OT_slices_mouse, OMFS_OT_slices_open, OMFS_OT_slices_close,
-           OMFS_OT_slices_preset, OMFS_PT_slices)
+           OMFS_OT_slices_goto, OMFS_OT_slices_preset, OMFS_PT_slices)
 
 
 def register():
@@ -711,6 +921,7 @@ def register():
     _handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw_text, (), 'WINDOW', 'POST_PIXEL'))
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
     bpy.app.handlers.load_pre.append(_on_load)
+    bpy.app.handlers.load_post.append(_on_loaded)
 
 
 def unregister():
@@ -719,11 +930,12 @@ def unregister():
         bpy.types.SpaceView3D.draw_handler_remove(handle, 'WINDOW')
     _handles.clear()
     for handlers, func in ((bpy.app.handlers.depsgraph_update_post, _on_depsgraph),
-                           (bpy.app.handlers.load_pre, _on_load)):
+                           (bpy.app.handlers.load_pre, _on_load), (bpy.app.handlers.load_post, _on_loaded)):
         if func in handlers:
             handlers.remove(func)
-    if bpy.app.timers.is_registered(_setup_quarters):
-        bpy.app.timers.unregister(_setup_quarters)
+    for timer in (_build_layout, _close_saved_slices):
+        if bpy.app.timers.is_registered(timer):
+            bpy.app.timers.unregister(timer)
     del bpy.types.Scene.omfs_slices
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
