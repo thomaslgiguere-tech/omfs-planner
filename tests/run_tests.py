@@ -3343,9 +3343,11 @@ def test_ai_landmarks_job_and_display():
             # A result carrying the raw ALI points is mapped again with today's table (here: sella, not in "omfs").
             shutil.copy(Path(__file__).resolve().parents[1] / "segmentation" / "ali_coords.py", tools)
             older = folder / "older_reperes_ia.json"
-            older.write_text(json.dumps({"omfs": {}, "ali": {"S": [0.0, 30.0, 10.0], "Gn": [0.0, -18.0, -64.0]}}))
+            older.write_text(json.dumps({"omfs": {}, "ali": {"S": [0.0, 30.0, 10.0], "RMCo": [-40.0, 60.0, 0.0],
+                                                    "RLCo": [-60.0, 62.0, 2.0], "Gn": [0.0, -18.0, -64.0]}}))
             placed, _kept = landmarks.show_ai(plan, older)
-            assert set(placed) == {'S', 'GN'} and landmarks.find(plan, 'S').omfs.made_by == landmarks.AI_TAG
+            assert set(placed) == {'S', 'HA_R'} and landmarks.find(plan, 'S').omfs.made_by == landmarks.AI_TAG
+            assert tuple(landmarks.find(plan, 'HA_R').location) == (-50, 61, 1), "hinge axis: between the poles"
             pog.omfs.surface = ""                       # shown before the bone was imported:
             new_case.structures_imported(plan, [])      # the import gives it its bone
             assert pog.omfs.surface == landmarks.nearest_surface(plan, pog.location).name

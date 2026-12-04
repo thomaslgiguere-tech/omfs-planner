@@ -339,8 +339,8 @@ SLICE_PRESETS = (               # (name, window, level). CT values (HU); a CBCT 
 # soft pogonion / B ~1.0, lower lip ~0.75; Le Fort I subnasale ~0.55 of A, upper lip ~0.7 of the upper incisor,
 # nasal tip ~0.25.
 SOFT_TISSUE_RATIOS = {
-    'GENIO': (('POG', 0.9), ('ME', 0.9), ('GN', 0.9), ('B', 0.6)),
-    'BSSO': (('POG', 1.0), ('ME', 1.0), ('GN', 1.0), ('B', 0.95), ('LI', 0.75)),
+    'GENIO': (('POG', 0.9), ('ME', 0.9), ('B', 0.6)),
+    'BSSO': (('POG', 1.0), ('ME', 1.0), ('B', 0.95), ('LI', 0.75)),
     'LEFORT': (('A', 0.55), ('ANS', 0.25), ('UI', 0.7)),
 }
 SOFT_DEFAULT_RATIO = 0.8        # a segment whose landmarks are not placed

@@ -17,11 +17,15 @@ ALI_TO_OMFS = {
     'MF_R': ("RMeF",), 'MF_L': ("LMeF",), 'CA_R': ("LR3R",), 'CA_L': ("LL3R",),
     'POG': ("Pog",), 'ME': ("Me",), 'ANS': ("ANS",), 'PNS': ("PNS",), 'A': ("A",), 'B': ("B",),
     'UI': ("UR1O", "UL1O"), 'LI': ("LR1O", "LL1O"), 'CUSP_R': ("UR4O",), 'CUSP_L': ("UL4O",),
-    'U3_R': ("UR3O",), 'U3_L': ("UL3O",), 'L3_R': ("LR3O",), 'L3_L': ("LL3O",),
     'U6_R': ("UR6MB",), 'U6_L': ("UL6MB",), 'L6_R': ("LR6MB",), 'L6_L': ("LL6MB",),
-    'GN': ("Gn",), 'GO_R': ("RGo",), 'GO_L': ("LGo",), 'CO_R': ("RCo",), 'CO_L': ("LCo",),
+    'U1_R': ("UR1O",), 'U1A_R': ("UR1R",), 'U1_L': ("UL1O",), 'U1A_L': ("UL1R",),
+    'L1_R': ("LR1O",), 'L1A_R': ("LR1R",), 'L1_L': ("LL1O",), 'L1A_L': ("LL1R",),
+    'U6A_R': ("UR6R",), 'U6A_L': ("UL6R",), 'L6A_R': ("LR6R",), 'L6A_L': ("LL6R",),
+    'GO_R': ("RGo",), 'GO_L': ("LGo",),
+    'HA_R': ("RMCo", "RLCo"), 'HA_L': ("LMCo", "LLCo"),        # hinge axis: between the condylar poles
+    'R1_R': ("RARa",), 'R1_L': ("LARa",), 'R3_R': ("RSig",), 'R3_L': ("LSig",), 'RA_R': ("RPRa",), 'RA_L': ("LPRa",),
     'S': ("S",), 'C2': ("C2",), 'C3': ("C3",), 'C4': ("C4",),
-    'FZ_R': ("RFZyg",), 'FZ_L': ("LFZyg",), 'MZ_R': ("RMZyg",), 'MZ_L': ("LMZyg",), 'IF': ("IF",),
+    'NP': ("IF",),                                             # incisive foramen = the nasopalatine point
 }
 
 

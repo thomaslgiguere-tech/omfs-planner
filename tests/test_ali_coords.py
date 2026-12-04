@@ -50,7 +50,12 @@ def test_every_mapping_names_a_known_landmark():
     ext = (Path(__file__).resolve().parents[1] / "extension" / "omfs_planner" / "landmarks.py").read_text()
     ids = set(re.findall(r"^    \('([A-Z0-9_]+)', \"", ext, re.M))
     assert set(coords.ALI_TO_OMFS) <= ids, set(coords.ALI_TO_OMFS) - ids
-    assert len(coords.ALI_TO_OMFS) == 42, len(coords.ALI_TO_OMFS)
+    assert len(coords.ALI_TO_OMFS) == 51, len(coords.ALI_TO_OMFS)
+    models = Path(__file__).resolve().parents[1] / "segmentation" / "model" / "ALI"
+    if models.is_dir():                       # installed: one model file per ALI label
+        known = {f.name.split("_")[0].split(".")[0] for f in models.glob("*/*")}
+        labels = {label for group in coords.ALI_TO_OMFS.values() for label in group}
+        assert labels <= known, labels - known
 
 
 if __name__ == "__main__":
