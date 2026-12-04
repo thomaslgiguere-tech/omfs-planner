@@ -89,6 +89,19 @@ def stop_point(cut, side):
     return next((o for o in cut.children if o.omfs.landmark == f"ORTHO_PTM_{side}"), None)
 
 
+def ptm_landmark(scene, side):
+    """The PTM landmark of that side (inferior tip of the pterygomaxillary fissure, Landmarks panel), or None: when
+    placed it is the Le Fort's posterior stop, no extra click (surgeon, 2026-12-04). Only its position along the saw's
+    direction counts (sheet_rows), so its height doesn't matter."""
+    return landmarks.find(scene, f"PTM_{side}")
+
+
+def stop_from_ptm(cut, side):
+    point = stop_point(cut, side)
+    ptm = ptm_landmark(bpy.context.scene, side)
+    return point is not None and ptm is not None and (point.matrix_world.translation - ptm.location).length < 1e-3
+
+
 def stops_ready(cut):
     return all(stop_point(cut, side) is not None for side, _name in STOPS)
 
@@ -135,7 +148,8 @@ def new_point(scene, cut, name, tag, location, colour, size, parent=None):
 
 def make_cut(scene, kind, source, points, direction):
     """A line cut on a bone (Le Fort I): clicked points (world) and the direction the saw goes (world). Replaces a
-    cut of the same kind, keeping its posterior stops. The cut is complete once both stops are placed (set_stop).
+    cut of the same kind, keeping its posterior stops. Each stop is the PTM landmark of its side when placed, else
+    the one kept, else clicked later (set_stop); the cut is complete once both are there.
     Returns the cut object (its mesh is the sheet)."""
     old = find_cut(scene, kind)
     kept = {}
@@ -154,8 +168,11 @@ def make_cut(scene, kind, source, points, direction):
     props.direction = Vector(direction).normalized()
     for i, p in enumerate(points, 1):
         new_point(scene, cut, f"{NAMES[kind]} {i}", f"ORTHO_F{i}", Vector(p), FRONT_COLOUR, 1.0)
-    for side, location in kept.items():
-        set_stop(scene, cut, side, location)
+    for side, _name in STOPS:
+        ptm = ptm_landmark(scene, side)
+        location = ptm.location.copy() if ptm is not None else kept.get(side)
+        if location is not None:
+            set_stop(scene, cut, side, location)
     bpy.context.view_layer.update()
     rebuild_sheet(cut)
     return cut

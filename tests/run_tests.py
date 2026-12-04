@@ -3643,6 +3643,15 @@ def test_ortho_osteotomies():
     assert ortho_osteotomy.mesh_volume(right.data)[1][0] < -30, "right = patient's right (-X)"
     for which in ('MAXILLA', 'MANDIBLE'):
         bpy.ops.omfs.ortho_rejoin(which=which)
+    # The PTM landmarks, when placed, are the stops at once: the surgeon clicks the front line only (2026-12-04).
+    for side, x in (('R', -30.0), ('L', 30.0)):
+        landmarks.place(scene, f'PTM_{side}', Vector((x, 15.0, -12.0)))       # lower than the line: height ignored
+    ptm_cut = ortho_osteotomy.make_cut(scene, 'LEFORT', maxilla, points, Vector((0, 1, 0)))
+    assert ortho_osteotomy.stops_ready(ptm_cut) and ortho_osteotomy.stop_from_ptm(ptm_cut, 'L')
+    verts = np.array([v.co for v in ptm_cut.data.vertices])
+    assert abs(verts[:, 1].max() - 15.0) < 1e-4 and abs(verts[:, 2].min() - (-5.0 - params.ORTHO_PTM_DROP)) < 1e-4
+    for side in ('R', 'L'):
+        bpy.data.objects.remove(landmarks.find(scene, f'PTM_{side}'))
     for kind in ('LEFORT', 'BSSO_R', 'BSSO_L'):
         ortho_osteotomy.remove_cut(ortho_osteotomy.find_cut(scene, kind))
     bpy.data.objects.remove(canal)

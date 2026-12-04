@@ -31,8 +31,11 @@ def draw_cut(layout, context, kind, label):
             row = col.row(align=True)
             for side, name in ortho.STOPS:
                 placed = ortho.stop_point(cut, side) is not None
-                row.operator("omfs.ortho_stop", text=f"{'Replacer' if placed else 'Stop'} {name}",
+                row.operator("omfs.ortho_stop", text=f"{'Replacer' if placed else 'Stop'} {name}"
+                             + (" (PTM)" if ortho.stop_from_ptm(cut, side) else ""),
                              icon='CHECKMARK' if placed else 'ADD').side = side
+            if not ortho.stops_ready(cut):
+                col.label(text="Ou placez PTM D / G (Landmarks) puis retracez : ils deviennent les stops", icon='INFO')
 
 
 class OMFS_PT_ortho_osteotomy(bpy.types.Panel):
@@ -52,7 +55,8 @@ class OMFS_PT_ortho_osteotomy(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         draw_text(layout, context, "Le Fort : cliquez des points sur l'os où passe la coupe, de face, puis Entrée ; "
-                                   "puis un clic de chaque côté à la jonction ptérygo-maxillaire (stops bleus) : la "
+                                   "les repères PTM D / G, s'ils sont placés, sont les stops postérieurs (sinon un "
+                                   "clic de chaque côté à la jonction ptérygo-maxillaire, stops bleus) : la "
                                    "coupe s'y arrête et descend à 90°. BSSO : vue de côté, 2 points bleus sur la "
                                    "corticale vestibulaire (trait vertical, jusqu'au nerf), puis des points orange "
                                    "vers l'arrière jusqu'au cortex lingual.")

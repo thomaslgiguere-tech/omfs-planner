@@ -55,7 +55,7 @@ Columns: AI = ALI-CBCT label that gives it (installed groups), "derived" = compu
 | NP | Nasopalatine point | Anterior side of the nasopalatine canal orifice | AI `IF` (incisive foramen) |
 | Od | Odontoid | Post.-sup. side of the top of the dens (about 11 o'clock) | manual (vertebrae) |
 | OP | Posterior occipital | Occipital point in line with M-FM-Clp | manual (often outside the field) |
-| PTM | – | Inferior tip of the pterygomaxillary fissure (inverted drop) | manual |
+| PTM | – | Inferior tip of the pterygomaxillary fissure (inverted drop) | manual; also the Le Fort posterior stops |
 | – | Atlas arch, superior | Superior part of the anterior arch of the atlas | manual (vertebrae) |
 | – | Soft-tissue profile | (handwritten "Profil TM") | AMASSS skin, see soft_tissue_spike.md |
 

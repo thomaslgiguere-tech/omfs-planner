@@ -472,6 +472,11 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
     (40 mm), so the segment comes without the pterygoid plates: a reliable posterior stop. "Séparer" is refused
     until both stops are placed; redrawing the line keeps them. Scan 1: distal maxilla 19.6 cm3 (20.5 with the
     old 65 mm depth, which brought pterygoid bone along), 3.6 s.
+  - PTM as the stops (surgeon, 2026-12-04): when the PTM R / L landmarks (inferior tip of the pterygomaxillary
+    fissure, cephalometric list) are placed, drawing the Le Fort line takes them as the two stops at once: the
+    surgeon clicks the front line only. Only their position along the saw's direction counts, not their height.
+    "Replacer" still moves a stop by hand. No AI tool finds the fissure yet (ALI's PF points are the greater
+    palatine foramina; AMASSS has no pterygoid model): PTM is clicked, once, for the analysis and the cut.
   - BSSO (surgeon, 2026-11-17, second version; the closed curve was dropped). Side view: two blue clicks on the
     buccal cortex set the anterior vertical cut. A first plane goes from 10 mm outside the bone into it along the
     view, over the whole height of the bone, and stops automatically at the nerve canal's depth (the NERVE object:
