@@ -93,6 +93,8 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   slice_viewer.py            Coupes: CBCT in Quad View (axial / sagittal / coronal + 3D), mesh contours in colour,
                              mouse modal (wheel, left + right scroll, crosshair, window / level); draft, docs/slice_viewer.md
   point_balls.py             clicked points (landmarks, splint points, osteotomy lines) drawn as solid shaded balls
+  anatomy.py                 third background job of Nouveau cas (after the AI landmarks): AMASSS surfaces imported
+                             locked (SKIN, AIRWAY, vertebrae / cranial base as BONE tagged "IA AMASSS"), Od / atlas
   ui.py                      sidebar tab "OMFS" in the 3D viewport
 app_template/omfs_planner/   Application Template: clean surgical UI + Developer mode
 tools/dev_link.sh            symlinks both into the Blender user dirs (development)
@@ -100,10 +102,14 @@ tools/install_mac.sh         one-line install on a new Mac (curl | sh): Blender 
                              dev_link + extension enabled, segmentation/install.py; rerun = update
 segmentation/install.py      one-time installer (stdlib only): uv, Python 3.12 in segmentation/.venv, packages from
                              requirements.lock.txt, DentalSegmentator weights (SHA-256 checked), ALI-CBCT code
-                             (git, pinned commit, in segmentation/ali/) and its weights (segmentation/model/ALI/)
+                             (git, pinned commit, in segmentation/ali/, with AMASSS_CLI/) and its weights (segmentation/model/ALI/),
+                             AMASSS weights (SKIN, UAW, CV, CB in segmentation/model/AMASSS/)
 segmentation/landmarks_ai.py AI cephalometric landmarks (ALI-CBCT outside Slicer) on the CBCT, in the background
                              from Nouveau cas -> <case>_reperes_ia.json (LPS mm); ali_coords.py fixes ALI's
                              coordinates (tests: tests/test_ali_coords.py)
+segmentation/anatomy_ai.py   skin, airway (pharynx only), cervical vertebrae, cranial base by AI (AMASSS outside Slicer)
+                             -> one STL each + <case>_anatomie_ia.json (volumes, Od, superior atlas arch); its rules:
+                             tests/test_anatomy_ai.py
 tools/make_test_case.py      writes synthetic test meshes (never patient data)
 tools/print_spike/           Phase 0 spike of the print chain (scripts; report in docs/print_spike_report.md)
 tools/landmark_spike/        Phase 0 spike of AI landmarks (ALI-CBCT outside Slicer; report in docs/landmark_spike_report.md)

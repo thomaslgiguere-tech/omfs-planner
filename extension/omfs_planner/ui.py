@@ -239,6 +239,40 @@ def draw_ai_landmarks_status(layout, context):
         draw_text(col, context, "Repères IA : " + case.lm_message)
 
 
+def draw_anatomy_status(layout, context):
+    """Skin, airway, vertebrae by AI (AMASSS): waiting, running, ready (Import), imported (airway volume), failed."""
+    from . import anatomy
+    props = context.scene.omfs_anatomy
+    if anatomy.running():
+        row = layout.row()
+        row.label(text=f"Peau et vertèbres (IA) en cours · {_elapsed(time.time() - props.started)}", icon='SORTTIME')
+        row.operator("omfs.anatomy_cancel", text="", icon='CANCEL')
+        if props.message:
+            draw_text(layout, context, props.message)
+    elif props.status == 'WAITING':
+        layout.label(text="Peau et vertèbres (IA) : après les repères", icon='TIME')
+    elif anatomy.ready(context.scene) is not None:
+        done = anatomy.imported(context.scene)
+        row = layout.row()
+        row.scale_y = 1.2 if not done else 1.0
+        if done:
+            row.operator("omfs.anatomy_import", icon='IMPORT', text="Réimporter peau, voies aériennes, vertèbres")
+        else:
+            row.operator("omfs.anatomy_import", icon='IMPORT')
+        if anatomy.read(anatomy.ready(context.scene)).get("peau_coupee"):
+            col = layout.column()
+            col.alert = True
+            draw_text(col, context, "Peau coupée par le champ du CBCT (souvent le nez) : le profil prédit y "
+                                    "manque.")
+        volume = anatomy.airway_volume(context.scene)
+        if volume is not None:
+            layout.label(text=f"Voies aériennes (pharynx) : {volume:.1f} cm³", icon='MOD_FLUID')
+    elif props.status == 'FAILED' and props.message:
+        col = layout.column()
+        col.alert = True
+        draw_text(col, context, "Peau et vertèbres (IA) : " + props.message)
+
+
 def draw_new_case(context, layout):
     """Nouveau cas: CBCT + two scans -> Démarrer; then the segmentation's progress and the next steps."""
     from pathlib import Path
@@ -264,6 +298,12 @@ def draw_new_case(context, layout):
     lm_problem = new_case.landmark_tool_problem()
     row.enabled = lm_problem is None
     row.prop(case, "ai_landmarks", text="Repères par IA" if lm_problem is None else "Repères par IA (non installés)")
+    from . import anatomy
+    row = box.row()
+    an_problem = anatomy.tool_problem()
+    row.enabled = an_problem is None
+    row.prop(context.scene.omfs_anatomy, "enabled",
+             text="Peau, voies aériennes, vertèbres par IA" + ("" if an_problem is None else " (non installé)"))
     if not (existing and case.reuse) and new_case.tool_problem():
         missing = box.column()
         if installation.installing():
@@ -308,6 +348,7 @@ def draw_new_case(context, layout):
         if case.message:
             draw_text(status, context, case.message)
     draw_ai_landmarks_status(status, context)
+    draw_anatomy_status(status, context)
     if new_case.slices_loading():
         status.label(text="Coupes : lecture du CBCT…", icon='SORTTIME')
     elif case.slices_message:

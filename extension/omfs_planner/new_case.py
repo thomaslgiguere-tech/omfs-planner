@@ -260,6 +260,8 @@ def finish(scene):
     cbct = clean(case.cbct)
     if case.lm_status == 'WAITING' and cbct is not None and cbct.exists():   # the AI landmarks' turn
         start_case_landmarks(scene, cbct)
+    from . import anatomy
+    anatomy.start_when_free(scene)                                             # then skin and vertebrae
 
 
 def poll():
@@ -346,6 +348,8 @@ def poll_landmarks():
         case.lm_status = 'FAILED'
         case.lm_message = last_log_line(_LmJob.log) or f"landmarks_ai.py s'est arrêté (code {code})"
     _LmJob.process = None
+    from . import anatomy
+    anatomy.start_when_free(scene)          # skin, airway, vertebrae: the GPU is free
     _redraw_panels()
     return None
 
@@ -567,8 +571,11 @@ class OMFS_OT_new_case(bpy.types.Operator):
             start_segmentation(scene, cbct, case.mode == 'PRECISE')
             what = f"segmentation lancée ({'précis' if case.mode == 'PRECISE' else 'rapide'})"
             landmarks_what = queue_case_landmarks(scene, cbct)
-        if landmarks_what:
-            what += f" ; {landmarks_what}"
+        from . import anatomy
+        anatomy_what = anatomy.start_case(scene, cbct)
+        for more in (landmarks_what, anatomy_what):
+            if more:
+                what += f" ; {more}"
         scans = " et ".join(obj.name for obj in imported) + " importé(s)" if imported else "CBCT seul"
         self.report({'INFO'}, f"{scans} ; {what}")
         return {'FINISHED'}

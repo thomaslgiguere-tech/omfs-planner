@@ -3174,6 +3174,7 @@ def test_new_case_streamlined():
         case.cbct, case.upper_file, case.lower_file = str(cbct), str(scans[0]), str(scans[-1])
         case.open_slices, case.reuse = False, True
         case.ai_landmarks = False                    # the AI landmarks have their own test
+        bpy.context.scene.omfs_anatomy.enabled = False   # so has the AI anatomy
         assert not new_case.input_problems(case)
         bpy.ops.omfs.new_case()
         upper, lower = plan.objects.get("Scan du haut"), plan.objects.get("Scan du bas")
@@ -3249,6 +3250,7 @@ def test_new_case_cbct_alone():
         case.cbct = str(cbct)
         case.open_slices, case.reuse = False, True
         case.ai_landmarks = False                    # the AI landmarks have their own test
+        bpy.context.scene.omfs_anatomy.enabled = False   # so has the AI anatomy
         assert not new_case.input_problems(case), new_case.input_problems(case)
         case.upper_file = str(folder / "absent.stl")
         assert any("introuvable" in p for p in new_case.input_problems(case)), "a wrong scan path is refused"
@@ -3317,6 +3319,7 @@ def test_ai_landmarks_job_and_display():
             assert new_case.landmark_tool_problem() is None
             case.cbct, case.upper_file, case.lower_file = str(cbct), "", ""
             case.open_slices, case.reuse, case.ai_landmarks = False, False, True
+            plan.omfs_anatomy.enabled = False
             with bpy.context.temp_override(scene=plan):
                 bpy.ops.omfs.new_case()
             assert new_case.running() and not new_case.landmarks_running(), "the segmentation first, alone"
@@ -3365,6 +3368,90 @@ def test_ai_landmarks_job_and_display():
         bpy.data.objects.remove(obj)
     case.cbct = ""
     case.status, case.lm_status, case.lm_result, case.ai_landmarks = 'NONE', 'NONE', "", True
+
+
+def test_anatomy_job_and_import():
+    """Skin, airway, vertebrae by AI (AMASSS, a stand-in anatomy_ai.py here): waits for the segmentation, starts when
+    it ends; "Importer" brings the surfaces in (roles, locked, tagged AI so no tool takes them for the jaw bone) and
+    places Od as an AI landmark, never over one placed by hand; a second import replaces, not duplicates."""
+    from omfs_planner import anatomy
+    plan = bpy.context.scene
+    case, props = plan.omfs_case, plan.omfs_anatomy
+    saved = new_case.segmentation_python, new_case.segmentation_folder
+    for obj in landmarks.all_landmarks(plan):
+        bpy.data.objects.remove(obj)
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        cbct = folder / "cas"
+        cbct.mkdir()
+        tools = folder / "tools"
+        (tools / "model" / "Dataset111_453CT").mkdir(parents=True)
+        (tools / "model" / "AMASSS" / "SKIN").mkdir(parents=True)
+        (tools / "ali" / "AMASSS_CLI").mkdir(parents=True)
+        (tools / "ali" / "AMASSS_CLI" / "AMASSS_CLI.py").write_text("")
+        (tools / "segment.py").write_text("import time; time.sleep(30)\n")
+        stl = ("solid t\n" + "".join(f"facet normal 0 0 0\nouter loop\n" + "".join(f"vertex {v}\n" for v in tri)
+                                    + "endloop\nendfacet\n"
+                                    for tri in (("1000 0 0", "1010 0 0", "1000 10 0"), ("1000 0 0", "1000 10 0", "1000 0 10"),
+                                                ("1000 0 0", "1000 0 10", "1010 0 0"), ("1010 0 0", "1000 0 10", "1000 10 0")))
+               + "endsolid t\n")
+        result = {"surfaces": {"SKIN": "cas_peau.stl", "UAW": "cas_voies_aeriennes.stl", "CV": "cas_vertebres.stl"},
+                  "volumes_cm3": {"SKIN": 2284.0, "UAW": 35.7, "CV": 33.5},
+                  "omfs": {"OD": [1002.0, 3.0, 9.0], "ATL_S": [1001.0, 1.0, 8.0]}, "peau_coupee": True}
+        (tools / "anatomy_ai.py").write_text(
+            "import json, sys, time\n"
+            "out = sys.argv[sys.argv.index('--sortie') + 1]\n"
+            f"for name in {list(result['surfaces'].values())!r}: open(out + '/' + name, 'w').write({stl!r})\n"
+            f"time.sleep(0.3); json.dump({result!r}, open(out + '/cas_anatomie_ia.json', 'w'))\n")
+        new_case.segmentation_python = lambda: Path(sys.executable)
+        new_case.segmentation_folder = lambda: tools
+        try:
+            assert anatomy.tool_problem() is None
+            case.cbct, case.upper_file, case.lower_file = str(cbct), "", ""
+            case.open_slices, case.reuse, case.ai_landmarks, props.enabled = False, False, False, True
+            case.lm_status = 'NONE'
+            with bpy.context.temp_override(scene=plan):
+                bpy.ops.omfs.new_case()
+            assert new_case.running() and not anatomy.running() and props.status == 'WAITING', "after the segmentation"
+            new_case.cancel_segmentation()
+            new_case._Job.process.wait(timeout=10)
+            new_case.poll()
+            assert anatomy.running() and props.status == 'RUNNING'
+            anatomy._Job.process.wait(timeout=30)
+            anatomy.poll()
+            assert props.status == 'READY' and anatomy.ready(plan) == folder / "cas_anatomie_ia.json"
+            assert not anatomy.imported(plan), "nothing enters the plan when the job ends"
+
+            mine = landmarks.place(plan, 'ATL_S', (5, 5, 5))                    # placed by hand: kept
+            with bpy.context.temp_override(scene=plan):
+                bpy.ops.omfs.anatomy_import()
+            done = anatomy.imported(plan)
+            assert set(done) == {"SKIN", "UAW", "CV"}
+            assert done["SKIN"].omfs.role == 'SKIN' and done["UAW"].omfs.role == 'AIRWAY'
+            assert done["CV"].omfs.role == 'BONE' and done["CV"].name == "Vertèbres cervicales"
+            assert all(o.hide_select and o.omfs.made_by == anatomy.MADE_BY for o in done.values()), "locked, tagged"
+            assert not osteotomy._is_bone(None, done["CV"]), "never taken for the jaw bone"
+            assert anatomy.airway_volume(plan) == 35.7
+            od = landmarks.find(plan, 'OD')
+            assert od.omfs.made_by == landmarks.AI_TAG and tuple(od.location) == (1002, 3, 9)
+            assert landmarks.find(plan, 'ATL_S') == mine and tuple(mine.location) == (5, 5, 5)
+            count = len(bpy.data.objects)
+            with bpy.context.temp_override(scene=plan):
+                bpy.ops.omfs.anatomy_import()
+            assert len(bpy.data.objects) == count, "a second import replaces"
+
+            case.reuse = True
+            assert anatomy.start_case(plan, cbct) == "anatomie IA existante" and not anatomy.running()
+            props.enabled = False
+            assert anatomy.start_case(plan, cbct) == "", "switched off: no job"
+        finally:
+            new_case.cancel_segmentation()
+            anatomy.cancel()
+            new_case.segmentation_python, new_case.segmentation_folder = saved
+            for obj in list(anatomy.imported(plan).values()) + landmarks.all_landmarks(plan):
+                bpy.data.objects.remove(obj)
+            props.enabled, props.status, props.result = False, 'NONE', ""
+            case.reuse = True
 
 
 def test_soft_tissue_follows_the_bone():
@@ -3422,7 +3509,7 @@ def test_installation_checklist_and_job():
     """The checklist lists every component; the segmentation Python found in order (preferences, the installer's
     .venv, the conda default); "Installer ce qui manque" runs install.py in the background and reads its steps."""
     keys = [c[0] for c in installation.components()]
-    assert keys == ["blender", "computer", "python", "model", "landmarks", "git", "prusaslicer", "uvtools"], keys
+    assert keys == ["blender", "computer", "python", "model", "landmarks", "anatomy", "git", "prusaslicer", "uvtools"], keys
     saved = new_case.segmentation_folder
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)

@@ -8,3 +8,4 @@ numpy==2.5.3
 monai==1.6.2
 itk==5.4.8
 dicom2nifti==2.6.2
+vtk==9.7.2

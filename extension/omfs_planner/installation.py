@@ -69,7 +69,7 @@ def _tool(name, custom):
 
 def components():
     """[(key, label, ok, detail, how to get it: 'install' | url | text | None)] for the checklist."""
-    from . import new_case
+    from . import anatomy, new_case
     m = machine()
     folder = new_case.segmentation_folder()
     python = new_case.segmentation_python()
@@ -86,6 +86,8 @@ def components():
         ("model", "Poids DentalSegmentator", (folder / CHECKPOINT).exists(), str(folder / "model"), 'install'),
         ("landmarks", "Repères IA (ALI-CBCT : code et poids)", new_case.landmark_tool_problem() is None,
          new_case.landmark_tool_problem() or str(folder / "model" / "ALI"), 'install'),
+        ("anatomy", "Peau, voies aériennes, vertèbres (AMASSS : code et poids)", anatomy.tool_problem() is None,
+         anatomy.tool_problem() or str(folder / "model" / "AMASSS"), 'install'),
         ("git", "git (mises à jour)", m["git"] and (repo() / ".git").exists(),
          "dossier cloné avec git" if (repo() / ".git").exists() else "pas un clone git",
          "Terminal : xcode-select --install" if not m["git"] else None),
@@ -95,7 +97,7 @@ def components():
 
 
 def segmentation_missing():
-    return any(not ok for key, _l, ok, _d, _h in components() if key in {"python", "model", "landmarks"})
+    return any(not ok for key, _l, ok, _d, _h in components() if key in {"python", "model", "landmarks", "anatomy"})
 
 
 # --- Install job (segmentation/install.py in the background) ----------------------------------------

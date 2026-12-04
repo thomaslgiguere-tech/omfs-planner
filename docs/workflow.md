@@ -55,6 +55,13 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
      result `<folder>_reperes_ia.json` next to the CBCT, reused like the segmentation. Nothing is placed when
      they're ready (notification): at the landmark step, "Afficher les repères IA" (Landmarks panel) puts them in
      the plan (surgeon, 2026-11-30);
+  3c. skin, airway, cervical vertebrae and cranial base by AI (AMASSS, segmentation/anatomy_ai.py; checkbox
+     "Peau, voies aériennes, vertèbres par IA", on) run after the landmarks, one model at a time on the GPU (~8 min).
+     Results next to the CBCT: one STL per structure + `<folder>_anatomie_ia.json`, reused. The air in the mouth is
+     dropped, only the pharynx is kept and measured (surgeon, 2026-11-30); the hyoid is dropped from the vertebrae.
+     "Importer peau, voies aériennes, vertèbres" (Nouveau cas) brings them in, locked; Od and the superior point of
+     the atlas arch become AI landmarks (orange). A warning says when the skin is cut by the CBCT's field of view
+     (often the nose). Spike: docs/soft_tissue_spike.md;
   4. when the segmentation is ready (macOS notification), the Segmentation workspace opens: check the pieces,
      correct, "Valider et importer". The slices then show the AI surfaces as contours on the gray image;
   5. on import, each scan gets its registration partners (upper scan: "Dents du haut" + "Maxillaire"; lower:
@@ -156,9 +163,10 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
   final workflow keeps both: landmarks by AI, or by hand.
 - Landmarks panel, "Repères par IA" box: status of the background job, "Afficher les repères IA" (places the
   computed landmarks, orange, on the nearest bone; a landmark placed by hand is never replaced), "Calculer les
-  repères IA" (rerun on the case's CBCT), and the number of AI landmarks still to check. ALI-CBCT gives 26 of our
-  landmarks: Frankfort (PO, OR), N, BA, ANS, PNS, A, B, mental foramina, POG, ME, canine apices, incisors, premolar
-  cusps.
+  repères IA" (rerun on the case's CBCT), and the number of AI landmarks still to check.
+- The landmark list is the surgeon's cephalometric guide (docs/cephalometric_landmarks.md, 2026-12-04): ALI-CBCT
+  places 51 of them (hinge axis computed between its condylar poles), AMASSS's vertebrae give Od and the superior
+  atlas arch point; the others are clicked (vertebrae and cranial base on the AMASSS surfaces, or in the Coupes).
 - Nuances: (add here)
 
 ## Step 4. Define the osteotomy
@@ -235,8 +243,9 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 
 ## Step 6. Check soft tissue
 
-- Source: skin surface reconstructed from the CBCT (exported as STL with the bone, same coordinates). No separate 3D face scan.
-- Not in version 1.
+- Source: skin surface by AI (AMASSS, Nouveau cas 3c), same coordinates as the bone. No separate 3D face scan.
+- The skin follows the moved segments with literature ratios (soft_tissue.py): "Tissus mous prédits" and "Profil
+  préop" in the movement panels, "Profil" for the sagittal section.
 - What I need to see:
 - Nuances: (add here)
 

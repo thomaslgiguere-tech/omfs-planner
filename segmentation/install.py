@@ -13,11 +13,13 @@ ou à la main :  python3 segmentation/install.py
      dans segmentation/model/ ;
   6. le code des repères IA (ALI-CBCT, DCBIA, licence de type BSD de 3D Slicer) à un commit fixé, dans ali/ ;
   7. ses poids (un modèle par repère, ~13 Go, sommes SHA-256 vérifiées) dans segmentation/model/ALI/ ;
-  8. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
+  8. les poids d'AMASSS (même dépôt, même licence ; peau, voies aériennes, vertèbres, base du crâne ; 2,1 Go
+     téléchargés, ~1 Go gardé, somme SHA-256 vérifiée) dans segmentation/model/AMASSS/ ;
+  9. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
 
 Bibliothèque standard seulement (il tourne avec le Python de Blender). Rien n'est installé hors de ce dossier,
 sauf le cache de uv (~/.cache/uv et ~/.local/share/uv : Python 3.12 et les paquets téléchargés).
-Chaque ligne « ÉTAPE n/8 » et « AVANCE p » est lue par Blender pour la barre d'avancement ; la dernière ligne
+Chaque ligne « ÉTAPE n/9 » et « AVANCE p » est lue par Blender pour la barre d'avancement ; la dernière ligne
 est « TERMINÉ » ou « ÉCHEC : raison ».
 """
 
@@ -58,7 +60,7 @@ CHECKPOINT = MODEL / "Dataset111_453CT" / "nnUNetTrainer__nnUNetPlans__3d_fullre
 ALI_REPO = "https://github.com/DCBIA-OrthoLab/SlicerAutomatedDentalTools"
 ALI_COMMIT = "73af787db8e421decce2a3b1a34fa98d4569a5c5"
 ALI_CODE = HERE / "ali"
-ALI_KEEP = ("ALI_CBCT", "ADT/ADTLib", "LICENSE")
+ALI_KEEP = ("ALI_CBCT", "AMASSS_CLI", "ADT/ADTLib", "LICENSE")
 # Their weights, from DCBIA's own release (as the Slicer extension downloads them), never redistributed here:
 # (name, size in bytes, SHA-256). One model per landmark; ~11 GB in all.
 ALI_WEIGHTS_URL = f"{ALI_REPO}/releases/download/v0.1-v2.0_models/"
@@ -73,10 +75,17 @@ ALI_WEIGHTS = (
     ("Upper_Right_Teeth_v2", 2054773872, "0940653574eeef5de2d8da6664c8c420c93e67de34c0242c7f29dbf34aa6a72d"),
 )
 ALI_MODELS = MODEL / "ALI"
+# Skin, airway, cervical vertebrae, cranial base: AMASSS (Gillot et al. 2022, nnU-Net v2 models), same repository,
+# its own release; anatomy_ai.py runs AMASSS_CLI/ from the code above. Only these structures are kept.
+AMASSS_URL = f"{ALI_REPO}/releases/download/AMASSS_CBCT/AMASSS_Models.zip"
+AMASSS_SIZE = 2078744372
+AMASSS_SHA256 = "5efb7ad39ff2720f9f6e0eb35d623f47bf46eadc3246d085e83af7368562fa61"
+AMASSS_STRUCTURES = ("SKIN", "UAW", "CV", "CB")
+AMASSS_MODELS = MODEL / "AMASSS"
 
-IMPORT_TEST = ("import torch, nnunetv2, SimpleITK, nrrd, scipy, monai, itk, dicom2nifti; "
+IMPORT_TEST = ("import torch, nnunetv2, SimpleITK, nrrd, scipy, monai, itk, dicom2nifti, vtk; "
                "print('MPS', torch.backends.mps.is_available())")
-STEPS = 8
+STEPS = 9
 
 
 class Failure(RuntimeError):
@@ -203,7 +212,7 @@ def get_weights():
 def get_ali_code():
     step(6, "code des repères IA (ALI-CBCT)")
     stamp = ALI_CODE / "COMMIT"
-    if (ALI_CODE / "ALI_CBCT" / "ALI_CBCT.py").exists() and stamp.exists() and stamp.read_text().strip() == ALI_COMMIT:
+    if all((ALI_CODE / part).exists() for part in ALI_KEEP) and stamp.exists() and stamp.read_text().strip() == ALI_COMMIT:
         say(f"déjà là : {ALI_CODE}")
         return
     git = shutil.which("git") or "/usr/bin/git"
@@ -240,8 +249,33 @@ def get_ali_weights():
     say("poids des repères IA installés")
 
 
+def amasss_ready():
+    return all((AMASSS_MODELS / code).is_dir() for code in AMASSS_STRUCTURES)
+
+
+def get_amasss_weights():
+    step(8, "poids d'AMASSS : peau, voies aériennes, vertèbres, base du crâne (2,1 Go la première fois)")
+    if amasss_ready():
+        say(f"déjà là : {AMASSS_MODELS}")
+        return
+    AMASSS_MODELS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=AMASSS_MODELS) as work:   # same disk: no copy at the end
+        archive = Path(work) / "AMASSS_Models.zip"
+        download(AMASSS_URL, archive, AMASSS_SIZE)
+        say("vérification de la somme SHA-256…")
+        if sha256(archive) != AMASSS_SHA256:
+            raise Failure("poids d'AMASSS téléchargés corrompus (somme SHA-256 différente) : relancez l'installation")
+        with zipfile.ZipFile(archive) as z:
+            for code in AMASSS_STRUCTURES:
+                if (AMASSS_MODELS / code).is_dir():
+                    continue
+                z.extractall(work, [n for n in z.namelist() if n.startswith(f"AMASSS_Models/{code}/")])
+                shutil.move(str(Path(work) / "AMASSS_Models" / code), str(AMASSS_MODELS / code))
+    say("poids d'AMASSS installés")
+
+
 def test():
-    step(8, "essai")
+    step(9, "essai")
     done = subprocess.run([str(venv_python()), "-c", IMPORT_TEST], capture_output=True, text=True)
     if done.returncode != 0:
         raise Failure("les paquets ne s'importent pas : " + (done.stderr.strip().splitlines() or ["?"])[-1])
@@ -258,6 +292,7 @@ def main():
         get_weights()
         get_ali_code()
         get_ali_weights()
+        get_amasss_weights()
         test()
     except Failure as error:
         say(f"ÉCHEC : {error}")

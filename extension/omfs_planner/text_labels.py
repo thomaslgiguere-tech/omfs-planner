@@ -33,7 +33,7 @@ MODES = (
     ('EMBOSS', "En relief", "Lettres en relief sur la pièce"),
 )
 REACH = 5.0                     # mm: rays onto the surface start this far outside it
-ANATOMY = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'SCAN', 'SEGMENT'}   # CBCT / scanner data: never written on
+ANATOMY = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY', 'SCAN', 'SEGMENT'}   # CBCT / scanner data: never written on
 
 _surfaces = {}                  # part -> BVH tree of its own mesh (without the text Booleans)
 

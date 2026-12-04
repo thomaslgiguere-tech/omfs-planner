@@ -16,6 +16,7 @@ ROLES = (
     ('SCAN', "Scan", "Intraoral scan"),
     ('NERVE', "Nerve", "Inferior alveolar nerve canal segmented from the CT/CBCT"),
     ('SKIN', "Skin", "Skin surface segmented from the CT/CBCT"),
+    ('AIRWAY', "Airway", "Upper airway (pharynx) segmented from the CT/CBCT"),
     ('SEGMENT', "Segment", "Osteotomy segment that will be moved"),
     ('GUIDE', "Guide", "Surgical guide"),
     ('LANDMARK', "Landmark", "Anatomical landmark clicked on a surface"),
@@ -35,6 +36,7 @@ COLORS = {
     'SCAN': (0.95, 0.60, 0.60, 1.0),     # gingiva pink
     'NERVE': (0.95, 0.85, 0.20, 1.0),    # yellow
     'SKIN': (0.85, 0.68, 0.58, 1.0),     # skin tone
+    'AIRWAY': (0.45, 0.75, 1.00, 0.6),   # light blue, see-through
     'SEGMENT': (0.55, 0.85, 0.55, 1.0),  # green
     'GUIDE': (0.95, 0.70, 0.30, 1.0),    # orange
     'LANDMARK': (1.00, 0.20, 0.60, 1.0), # magenta
@@ -48,7 +50,7 @@ COLORS = {
 }
 
 # Everything segmented from the CT/CBCT stays where it is: it defines the patient.
-LOCKED_BY_DEFAULT = {'BONE', 'TEETH', 'NERVE', 'SKIN'}
+LOCKED_BY_DEFAULT = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY'}
 
 # Helpers drawn in the viewport, not anatomy: clicks to place landmarks go through them.
 NOT_SURFACES = {'LANDMARK', 'REFERENCE', 'CUT', 'MARKER', 'BLOCK', 'ANALYSIS', 'ARCH'}

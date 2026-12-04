@@ -22,7 +22,7 @@ COLLECTION = "Outils utilisés"
 USED = "omfs_tool"              # custom property: this object has been a Boolean operand
 HOME = "omfs_tool_home"         # the collection it came from
 HIDDEN = "omfs_tool_hidden"     # whether it was hidden when put away (a relinked object shows again)
-NEVER = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'SCAN', 'SEGMENT', 'GUIDE', 'LANDMARK', 'REFERENCE', 'CUT',
+NEVER = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY', 'SCAN', 'SEGMENT', 'GUIDE', 'LANDMARK', 'REFERENCE', 'CUT',
          'BLOCK', 'ARCH', 'ANALYSIS'}
 NEVER_MADE_BY = {"dental model", "splint blank", "splint solid", "workshop"}
 INTERVAL = 1.0                  # seconds between checks
