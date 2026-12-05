@@ -666,7 +666,7 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
     2026-12-04, model: the "Surgical Plan: Cephalometric Analyses" page of a ProPlan CMF report). Short term the
     only analysis; more complex analyses in a later version. Live, from the landmarks placed before the movement:
     - SNA, SNB, ANB and the maxillary occlusal plane, pre-op / planned / delta. Angles in profile (projected on
-      the midsagittal plane), as on a lateral cephalogram. ANB = SNA - SNB keeps its sign (negative = class III;
+      the midsagittal plane), as on a lateral cephalogram. ANB = SNA - SNB keeps its sign (surgeon, 2026-12-04; negative = class III;
       ProPlan prints it unsigned). Occlusal plane = the one above (upper incisor midline + premolar cusps) against
       Frankfort, + = down towards the front.
     - Displacement of each point placed, G / D, Ant / Post, Haut / Bas (mm, reference frame): maxilla A, ANS,
