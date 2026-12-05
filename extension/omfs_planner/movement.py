@@ -45,7 +45,7 @@ from mathutils import Euler, Matrix, Vector
 from . import landmarks, locking, reference_frame
 
 # Every pivot ever offered (the enum's numbers stay fixed: saved files keep their choice).
-ALL_PIVOTS = ('POG', 'ME', 'CENTRE', 'UI', 'ANS', 'A', 'PNS')
+ALL_PIVOTS = ('POG', 'ME', 'CENTRE', 'UI', 'ANS', 'A', 'PNS', 'LI')   # BSSO's LI was missing (2026-12-04)
 PRESETS = {   # tracked points (net movement shown), pivots offered, axes allowed
     'GENIO': {'tracked': ('POG', 'ME'), 'pivots': ('POG', 'ME', 'CENTRE'), 'axes': ('CUT', 'FRAME')},
     'LEFORT': {'tracked': ('ANS', 'A', 'UI', 'PNS'),   # premolar cusps: only for the occlusal plane

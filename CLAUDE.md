@@ -83,7 +83,9 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
                              distal / proximal segments; separate from the genioplasty plane (osteotomy.py)
   ortho_movement.py          Le Fort I movement: maxilla + upper teeth as one block (followers), tracked points
                              (ANS, A, upper incisor, PNS), occlusal plane vs Frankfort
-  ortho_ui.py                "Ostéotomies orthognathiques" and "Mouvement du Le Fort" panels (OMFS tab)
+  cephalometry.py            live SNA / SNB / ANB / maxillary occlusal plane (pre-op, planned, delta) and point
+                             displacements, from the landmarks carried by the Le Fort / mandibular segments
+  ortho_ui.py                "Ostéotomies orthognathiques", "Mouvement du Le Fort" and "Céphalométrie du plan" panels
   volume_scene.py            Segmentation workspace: a DentalSeg .nrrd (drag and drop) -> one live surface per
                              structure (threshold, pieces, smoothing), pieces given to another structure or
                              deleted (voxel flood fill), then imported into the plan with their roles

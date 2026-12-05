@@ -662,6 +662,20 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
     it is now (tested). Nuance: the three rotations are Euler angles (pitch first, then roll, then yaw), so with
     a yaw (or roll) already there, a pitch correction turns about the maxilla's own transverse axis, off the
     frame's by the yaw angle (5 degrees of yaw: axis 5 degrees off).
+  - Panel "Céphalométrie du plan" (OMFS tab, after "Mouvement du Le Fort"; cephalometry.py; surgeon,
+    2026-12-04, model: the "Surgical Plan: Cephalometric Analyses" page of a ProPlan CMF report). Short term the
+    only analysis; more complex analyses in a later version. Live, from the landmarks placed before the movement:
+    - SNA, SNB, ANB and the maxillary occlusal plane, pre-op / planned / delta. Angles in profile (projected on
+      the midsagittal plane), as on a lateral cephalogram. ANB = SNA - SNB keeps its sign (negative = class III;
+      ProPlan prints it unsigned). Occlusal plane = the one above (upper incisor midline + premolar cusps) against
+      Frankfort, + = down towards the front.
+    - Displacement of each point placed, G / D, Ant / Post, Haut / Bas (mm, reference frame): maxilla A, ANS,
+      upper incisor midline, first molars 16 / 26, PNS; mandible B, pogonion, menton, lower incisor midline,
+      first molars 46 / 36, measured from its position at the time of the CT.
+    - The maxilla's points follow the Le Fort distal segment, the mandible's the mandibular distal segment
+      (BSSO), S and N never move. The movement is read from the segment itself (now against its pre-op matrix),
+      so the numbers stay right when the maxillomandibular block moves the segments.
+    - To check with the surgeon: ProPlan's occlusal-plane reference (our 2.0-type values are against Frankfort).
   - Placeholder (inactive): "Générer le bloc maxillomandibulaire à partir de l'occlusion". To design with the
     surgeon: how the planned occlusion is made, then the mandible follows the maxilla in it.
     Surgeon's answers (2026-11-19):

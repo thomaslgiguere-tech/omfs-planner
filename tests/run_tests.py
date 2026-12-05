@@ -1573,6 +1573,86 @@ def test_lefort_movement():
     scene.omfs_movement.segment = None
 
 
+def test_cephalometry_live():
+    """Céphalométrie du plan (surgeon, 2026-12-04; ProPlan's "Surgical Plan: Cephalometric Analyses"): SNA, SNB, ANB
+    and the maxillary occlusal plane pre-op / planned, from the landmarks placed before the movement; the maxilla's
+    points follow the Le Fort segment, the mandible's the mandibular distal segment, S and N never move."""
+    from math import acos
+    from omfs_planner import cephalometry
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)       # frame axes = world axes (x left, y posterior, z up)
+    for obj in [o for o in scene.objects if o.omfs.role == 'SEGMENT']:
+        obj.omfs.role = 'OTHER'
+    before = {lm.omfs.landmark for lm in landmarks.all_landmarks(scene)}
+    maxilla = box_object("Maxillaire distal (Le Fort I)", 'SEGMENT', (0, -30, -40), (50, 40, 20))
+    maxilla.omfs.made_by = "Ortho osteotomy: Maxillaire"
+    mandible = box_object("Mandibule distale", 'SEGMENT', (0, -40, -80), (50, 40, 30))
+    mandible.omfs.made_by = "Ortho osteotomy: Mandibule"
+    placed = {'S': (0, 60, 30), 'N': (0, -5, 25), 'A': (0, -8, -35), 'B': (0, -2, -75), 'UI': (0, -45, -58),
+              'CUSP_R': (-20, -30, -56), 'CUSP_L': (20, -30, -56), 'ANS': (0, -50, -32), 'LI': (0, -43, -60),
+              'POG': (0, -4, -90)}
+    for lm_id, co in placed.items():
+        landmarks.place(scene, lm_id, co)
+    bpy.context.view_layer.update()
+
+    def profile(vertex, a, b):                       # independent: (anterior, up) = (-y, z) here
+        u = Vector((-(a[1] - vertex[1]), a[2] - vertex[2]))
+        v = Vector((-(b[1] - vertex[1]), b[2] - vertex[2]))
+        return degrees(acos(u.dot(v) / (u.length * v.length)))
+
+    S, N, A, B = (Vector(placed[k]) for k in 'SNAB')
+    rows = {label: (pre, now) for label, pre, now in cephalometry.report(scene)}
+    assert abs(rows["SNA"][0] - profile(N, S, A)) < 1e-4 and rows["SNA"][0] == rows["SNA"][1], "no segment: same"
+    assert abs(rows["ANB"][0] - (profile(N, S, A) - profile(N, S, B))) < 1e-4, "ANB = SNA - SNB, signed"
+    assert abs(rows["Plan occlusal max."][0] - degrees(atan2(2, 15))) < 1e-4, "same plane as the Le Fort panel"
+    assert cephalometry.missing(scene) == [], cephalometry.missing(scene)
+
+    ortho_movement.prepare(scene, maxilla)
+    movement.init_segment(scene, mandible, kind='BSSO')
+    assert movement.segment_of(scene, 'BSSO') == mandible
+    maxilla.omfs_move.anterior = 5.0                 # maxilla 5 mm forward: SNA up, SNB unchanged
+    rows = {label: (pre, now) for label, pre, now in cephalometry.report(scene)}
+    assert abs(rows["SNA"][1] - profile(N, S, A + Vector((0, -5, 0)))) < 1e-4 and rows["SNA"][1] > rows["SNA"][0]
+    assert abs(rows["SNB"][1] - rows["SNB"][0]) < 1e-9, "the mandible did not move"
+    assert abs((rows["ANB"][1] - rows["ANB"][0]) - (rows["SNA"][1] - rows["SNA"][0])) < 1e-6
+    mandible.omfs_move.anterior, mandible.omfs_move.up = 3.0, 1.0
+    rows = {label: (pre, now) for label, pre, now in cephalometry.report(scene)}
+    assert abs(rows["SNB"][1] - profile(N, S, B + Vector((0, -3, 1)))) < 1e-4, "B follows the mandible"
+    maxilla.omfs_move.pitch = radians(5)             # front up about the upper incisor: the plane flattens by 5
+    rows = {label: (pre, now) for label, pre, now in cephalometry.report(scene)}
+    occ = rows["Plan occlusal max."]
+    assert abs(occ[1] - (occ[0] - 5)) < 1e-3, occ
+    maxilla.omfs_move.pitch = 0.0
+
+    moved = {(group, name): d for group, name, d in cephalometry.displacements(scene)}
+    assert_close(moved[("Maxillaire", "Point A")], (0, 5, 0), "A: 5 forward")
+    assert_close(moved[("Mandibule", "Point B")], (0, 3, 1), "B: 3 forward, 1 up, from its CBCT position")
+    assert ("Maxillaire", "Molar 16 MB cusp") not in moved, "only the landmarks placed"
+    assert cephalometry.words(0.4, 5.6, -1.6) == ("0.4 G", "5.6 Ant", "1.6 Bas")
+    assert cephalometry.words(-0.2, -3.0, 0.01) == ("0.2 D", "3.0 Post", "0.0")
+
+    from types import SimpleNamespace as NS
+    from omfs_planner import ortho_ui
+
+    class Layout:                                    # records labels: the panel draws without errors
+        labels = []
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: Layout.labels.append(kwargs.get("text", "")) or self
+
+        def __setattr__(self, name, value):
+            pass
+    context = NS(scene=scene, region=NS(width=300), preferences=NS(system=NS(ui_scale=1.0)))   # headless: scale 0
+    ortho_ui.OMFS_PT_cephalometry.draw(NS(layout=Layout()), context)
+    assert "SNA" in Layout.labels and "5.0 Ant" in Layout.labels, Layout.labels
+
+    for lm_id in set(placed) - before:
+        bpy.data.objects.remove(landmarks.find(scene, lm_id))
+    for obj in (maxilla, mandible):
+        bpy.data.objects.remove(obj)
+    scene.omfs_movement.segment = None
+
+
 def test_segment_movement():
     scene = bpy.context.scene
     reference_frame.build(scene, FRAME_POINTS)       # frame axes = world axes (x left, y posterior)

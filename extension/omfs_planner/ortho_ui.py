@@ -3,7 +3,7 @@ and "Mouvement du Le Fort" (the maxilla and the upper teeth moved as one block, 
 
 import bpy
 
-from . import landmarks, movement, ortho_movement, reference_frame
+from . import cephalometry, landmarks, movement, ortho_movement, reference_frame
 from . import ortho_osteotomy as ortho
 from .ui import draw_segment_header, draw_soft_tissue, draw_text
 
@@ -178,7 +178,63 @@ class OMFS_PT_lefort_movement(bpy.types.Panel):
         box.label(text="À venir : la mandibule suivra l'occlusion", icon='INFO')
 
 
-classes = (OMFS_PT_ortho_osteotomy, OMFS_PT_lefort_movement)
+class OMFS_PT_cephalometry(bpy.types.Panel):
+    """SNA, SNB, ANB, maxillary occlusal plane and the displacement of each point, live while the Le Fort and the
+    mandible move (cephalometry.py)."""
+    bl_label = "Céphalométrie du plan"
+    bl_idname = "OMFS_PT_cephalometry"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "OMFS"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return OMFS_PT_ortho_osteotomy.poll(context)
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        rows = cephalometry.report(scene)
+        if rows is None:
+            layout.label(text="Construisez d'abord le référentiel", icon='ERROR')
+            return
+        box = layout.box()
+        box.label(text="Mesures (°), de profil", icon='DRIVER_ROTATIONAL_DIFFERENCE')
+        grid = box.grid_flow(columns=4, even_columns=False, align=True)
+        for text in ("", "Préop", "Planifié", "Delta"):
+            grid.label(text=text)
+        for label, before, after in rows:
+            grid.label(text=label)
+            grid.label(text="—" if before is None else f"{before:.1f}")
+            grid.label(text="—" if after is None else f"{after:.1f}")
+            grid.label(text="—" if before is None or after is None else signed(after - before))
+        lacking = cephalometry.missing(scene)
+        if lacking:
+            draw_text(box, context, "À placer (Landmarks) : " + ", ".join(lacking))
+        draw_text(box, context, "ANB < 0 : classe III. Plan occlusal (milieu incisif + cuspides prémolaires) / "
+                                "Frankfort, + : descend vers l'avant.")
+
+        moved = cephalometry.displacements(scene)
+        box = layout.box()
+        box.label(text="Déplacement des points (mm)", icon='EMPTY_SINGLE_ARROW')
+        if not moved:
+            draw_text(box, context, "Placez les points du maxillaire et de la mandibule (Landmarks).")
+            return
+        group = None
+        for name_group, name, values in moved:
+            if name_group != group:
+                group = name_group
+                box.label(text=group + (" (depuis sa position au CBCT)" if group == "Mandibule" else ""))
+                grid = box.grid_flow(columns=4, even_columns=False, align=True)
+                for text in ("", "G / D", "Ant / Post", "Haut / Bas"):
+                    grid.label(text=text)
+            grid.label(text=name)
+            for cell in cephalometry.words(*values):
+                grid.label(text=cell)
+
+
+classes = (OMFS_PT_ortho_osteotomy, OMFS_PT_lefort_movement, OMFS_PT_cephalometry)
 
 
 def register():
