@@ -2764,6 +2764,7 @@ def test_bicortical_screws():
     assert abs(radius - params.SCREW_DIAMETER / 2) < 1e-4
     assert params.SCREW_DIAMETER == 2.4, "MatrixMANDIBLE 2.4 mm screws (2026-12-07)"
     assert params.SLEEVE_OUTER_DIAMETER == 4.0 and params.SLEEVE_TUBE_DIAMETER == 7.5, "the sleeve chimney is unchanged"
+    assert params.FIXATION_HOLE_DIAMETER == 2.05, "guide fixation hole for the 1.85 mm screws (2026-12-07)"
     scene.omfs_screws.diameter = 2.0                 # every screw follows
     radius = max((screw.matrix_world @ v.co - entry[0] - along * (screw.matrix_world @ v.co - entry[0]).dot(along)).length
                  for v in screw.data.vertices)

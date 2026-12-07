@@ -418,7 +418,9 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 - Separate from the bicortical screws of Step 7. These only hold the guide to the bone.
 - Click a point on the guide to place a fixation screw hole.
 - Holes accommodate the Synthes 1.85 mm screws. Hole diameter adjustable (default sized for 1.85 mm screws, exact clearance after test prints). Hole axis: TO DEFINE (perpendicular to the bone surface by default?).
-- First version (2026-11-04): a click on the guide gives a hole of FIXATION_HOLE_DIAMETER (2.0 mm, TO TEST)
+- Hole diameter 2.05 mm (surgeon, 2026-12-07; was 2.0). The guide is held by Synthes 1.85 mm screws, not by the
+  2.4 mm bicortical screws of Step 7 (confirmed by the surgeon, 2026-12-07).
+- First version (2026-11-04): a click on the guide gives a hole of FIXATION_HOLE_DIAMETER (now 2.05 mm)
   through the guide along the surface normal there, subtracted last in the Mega Boolean.
 
 ### Tool 2b: irrigation holes (surgeon, 2026-11-08)

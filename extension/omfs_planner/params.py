@@ -46,7 +46,7 @@ SLEEVE_FIT_CLEARANCE = 0.0      # mm added to the sleeve diameter for the tube b
 SLEEVE_TUBE_LENGTH = 5.0        # mm
 SLEEVE_TUBE_DIAMETER = 7.5      # mm, outer diameter of the drill-sleeve tube (wall = (7.5 - bore) / 2)
 SLEEVE_BORE_OVERSHOOT = 1.0     # mm the sleeve bore reaches past each end of its tube (opens it cleanly)
-FIXATION_HOLE_DIAMETER = 2.0    # mm, hole holding the guide to the bone: Synthes 1.85 mm screw + clearance, TO TEST (print)
+FIXATION_HOLE_DIAMETER = 2.05   # mm, hole holding the guide to the bone: Synthes 1.85 mm screw + clearance (surgeon 2026-12-07, was 2.0)
 FIXATION_HOLE_OVERSHOOT = 1.0   # mm the fixation hole reaches past the guide on both sides
 IRRIGATION_DIAMETER = 2.0       # mm, irrigation hole: water reaches the drill through the guide, TO TEST (print)
 IRRIGATION_OVERSHOOT = 1.0      # mm the irrigation hole reaches past each clicked end (opens cleanly)
