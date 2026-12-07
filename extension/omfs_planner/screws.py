@@ -1,6 +1,6 @@
 """Bicortical screws ("Positionnement de vis bicorticale", guide workshop section 4).
 
-Each screw is a cylinder of the screw's diameter (Synthes 1.85 mm) from its entry point to its exit
+Each screw is a cylinder of the screw's diameter (MatrixMANDIBLE 2.4 mm, params.SCREW_DIAMETER) from its entry point to its exit
 point, both clicked on the bone surface: usually the entry on the buccal cortex of the genial segment
 and the exit on the lingual cortex of the proximal segment, two different objects. Its length is the
 exact distance between them: the panel lists "Vis 1: 14.32 mm"...
@@ -144,7 +144,7 @@ def _on_diameter(settings, context):
 class OMFS_ScrewSettings(bpy.types.PropertyGroup):
     diameter: bpy.props.FloatProperty(
         name="Diamètre de la vis", subtype='DISTANCE', default=params.SCREW_DIAMETER, min=0.5, soft_max=4.0,
-        step=5, precision=2, update=_on_diameter, description="Diamètre des cylindres-vis (Synthes 1,85 mm)")
+        step=5, precision=2, update=_on_diameter, description="Diamètre des cylindres-vis (MatrixMANDIBLE 2,4 mm, non verrouillées)")
 
 
 class OMFS_Screw(bpy.types.PropertyGroup):

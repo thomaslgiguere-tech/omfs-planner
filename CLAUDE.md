@@ -189,8 +189,8 @@ Millimetres everywhere: **1 Blender unit = 1 mm** (scene unit scale 0.001, lengt
 
 ## Guide hardware (all values must be parameters, never constants buried in code)
 
-- Synthes 1.85 mm screws: used for the bicortical fixation and to hold the guide to the bone
-  (guide fixation holes are sized for them).
+- Bicortical fixation: MatrixMANDIBLE 2.4 mm non-locking screws (since 2026-12-07, `SCREW_DIAMETER`).
+- Synthes 1.85 mm screws: hold the guide to the bone (guide fixation holes are sized for them).
 - MatrixMANDIBLE drill sleeve 03.503.045: outer diameter just under 4 mm, **exact value to be measured**.
   Drill-sleeve tube inner diameter = measured sleeve outer diameter + fit clearance (both parameters).
   The "4 mm" in docs/workflow.md is a provisional default only.

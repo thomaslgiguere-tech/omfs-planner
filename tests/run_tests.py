@@ -2762,10 +2762,12 @@ def test_bicortical_screws():
     assert abs(min(heights)) < 1e-4 and abs(max(heights) - expected) < 1e-4, "from the entry to the exit"
     radius = max((e - entry[0] - along * (e - entry[0]).dot(along)).length for e in ends)
     assert abs(radius - params.SCREW_DIAMETER / 2) < 1e-4
-    scene.omfs_screws.diameter = 2.4                 # every screw follows
+    assert params.SCREW_DIAMETER == 2.4, "MatrixMANDIBLE 2.4 mm screws (2026-12-07)"
+    assert params.SLEEVE_OUTER_DIAMETER == 4.0 and params.SLEEVE_TUBE_DIAMETER == 7.5, "the sleeve chimney is unchanged"
+    scene.omfs_screws.diameter = 2.0                 # every screw follows
     radius = max((screw.matrix_world @ v.co - entry[0] - along * (screw.matrix_world @ v.co - entry[0]).dot(along)).length
                  for v in screw.data.vertices)
-    assert abs(radius - 1.2) < 1e-4
+    assert abs(radius - 1.0) < 1e-4
     scene.omfs_screws.diameter = params.SCREW_DIAMETER
     second = screws.add_screw(scene, entry[0] + Vector((5, 0, 0)), segment.name, exit_[0], mandible.name)
     assert [o.name for o in screws.screws(scene)] == ["Vis 1", "Vis 2"]

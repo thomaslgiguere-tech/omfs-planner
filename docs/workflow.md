@@ -256,7 +256,11 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 ## Step 7. Plan the bicortical fixation screws
 
 - Done in the post-movement state (segment at its planned position from Step 5).
-- Hardware: Synthes 1.85 mm screws, 1.4 mm drill 03.511.340, MatrixMANDIBLE drill sleeve 03.503.045.
+- Hardware: bicortical screws DePuy Synthes MatrixMANDIBLE 2.4 mm, self-tapping, non-locking, 20 to 40 mm
+  (04.503.423 to 04.503.433), the same screws Dr Giroux uses to fix the sagittal split with the 90° screwdriver
+  (company rep, 2026-12-07; catalogue capture in docs/sources/vis-2.4mm/); 1.4 mm drill 03.511.340
+  (Stryker J-Latch 1.4 mm drills 80 to 125 mm, 03.511.310 to 03.511.343, for information); MatrixMANDIBLE
+  drill sleeve 03.503.045. Before 2026-12-07 the screw cylinders were 1.85 mm.
 - Each screw is simulated as a cylinder, about 4 mm in diameter: it enters the buccal cortex of the genial (chin) segment, crosses the osteotomy, and engages the lingual cortex of the mandible (proximal segment).
 - The cylinder is the drill-sleeve channel, not the screw itself: it becomes the inner diameter of a tube on the cutting guide (see Step 8). Its diameter is a parameter = measured sleeve outer diameter (just under 4 mm, TO MEASURE) + fit clearance. 4 mm is a provisional default.
 - User places each cylinder (entry point + direction), adjustable like the cut planes.
@@ -268,7 +272,7 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
 - What I need to see: the cylinders through the bone, the nerve canal and roots, the distances and warnings.
 - Nuances: (add here)
 - First tool (surgeon, 2026-11-04), guide workshop section 4, "Positionnement de vis bicorticale"
-  (screws.py): the screw itself as a cylinder (Synthes 1.85 mm, SCREW_DIAMETER), not yet the sleeve
+  (screws.py): the screw itself as a cylinder (MatrixMANDIBLE 2.4 mm since 2026-12-07, SCREW_DIAMETER), not the sleeve
   channel. Click the entry on the bone (usually the buccal cortex of the genial segment), the screw
   then follows the mouse with its live length, click the exit (usually the lingual cortex of the
   proximal segment); the two clicks may land on two different objects (roles bone / segment;

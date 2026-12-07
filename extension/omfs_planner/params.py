@@ -50,7 +50,10 @@ FIXATION_HOLE_DIAMETER = 2.0    # mm, hole holding the guide to the bone: Synthe
 FIXATION_HOLE_OVERSHOOT = 1.0   # mm the fixation hole reaches past the guide on both sides
 IRRIGATION_DIAMETER = 2.0       # mm, irrigation hole: water reaches the drill through the guide, TO TEST (print)
 IRRIGATION_OVERSHOOT = 1.0      # mm the irrigation hole reaches past each clicked end (opens cleanly)
-SCREW_DIAMETER = 1.85           # mm, Synthes bicortical screw (the screw itself, entry to lingual exit)
+# Bicortical screw cylinders only (the screw itself, entry to lingual exit). NOT the drill-sleeve
+# channel (SLEEVE_* above) nor the guide fixation holes (FIXATION_HOLE_DIAMETER): those stay as they are.
+SCREW_DIAMETER = 2.4            # mm, DePuy Synthes MatrixMANDIBLE 2.4 mm self-tapping, non-locking, 20-40 mm
+                                # (04.503.423-433); rep 2026-12-07 (docs/sources/vis-2.4mm/). Was 1.85 mm
 SCREW_COLOUR = (0.85, 0.65, 0.15, 1.0)   # gold, like the titanium screws in the planning images
 CYLINDER_MIN_SIZE = 0.5         # mm: smallest diameter or length a workshop cylinder can be dragged to
 
