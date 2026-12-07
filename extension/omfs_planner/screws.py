@@ -144,7 +144,7 @@ def _on_diameter(settings, context):
 class OMFS_ScrewSettings(bpy.types.PropertyGroup):
     diameter: bpy.props.FloatProperty(
         name="Diamètre de la vis", subtype='DISTANCE', default=params.SCREW_DIAMETER, min=0.5, soft_max=4.0,
-        step=5, precision=2, update=_on_diameter, description="Diamètre des cylindres-vis (MatrixMANDIBLE 2,4 mm, non verrouillées)")
+        step=5, precision=2, update=_on_diameter, description="Diamètre des cylindres-vis (MatrixMANDIBLE 2,4 mm « non-locking »)")
 
 
 class OMFS_Screw(bpy.types.PropertyGroup):
