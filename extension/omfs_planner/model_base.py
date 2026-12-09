@@ -23,6 +23,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import delaunay_2d_cdt
 from mathutils.kdtree import KDTree
 
 from . import params, reference_frame, registration, text_labels
@@ -441,8 +442,13 @@ def build(scan, settings):
     for k in range(count):
         n = (k + 1) % count
         bm.faces.new((outer[n], outer[k], new[k], new[n]))
-    plate = bm.faces.new(list(reversed(new)))
-    bmesh.ops.triangulate(bm, faces=[plate], quad_method='BEAUTY', ngon_method='BEAUTY')
+    plate = plate_triangles(flat)
+    if plate is None:
+        bm.free()
+        return None, {"error": "La base ne peut pas être fermée (son contour se croise): "
+                               "changez la hauteur du modèle ou le lissage du contour"}
+    for a, b, c in plate:
+        bm.faces.new((new[c], new[b], new[a]))
 
     result = bpy.data.meshes.new(f"Modèle — {scan.name}")
     bm.to_mesh(result)
@@ -460,6 +466,27 @@ def build(scan, settings):
         "outline_crossings": crossings(flat),
     }
     return result, report
+
+
+def signed_area(a, b, c):
+    return ((b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - (b[..., 1] - a[..., 1]) * (c[..., 0] - a[..., 0])) / 2
+
+
+def plate_triangles(flat):
+    """Triangles (index triples, turning like the outline) filling a closed 2D outline exactly, or None.
+    Constrained Delaunay: bmesh's own triangulation of such a long U-shaped outline can fold over and leave
+    a sheet without thickness across the opening, invisible to a closed-solid check."""
+    count = len(flat)
+    points, _edges, faces, origin, _e, _f = delaunay_2d_cdt([Vector(p) for p in flat], [], [list(range(count))], 1, 1e-9)
+    if len(points) != count or any(len(o) != 1 for o in origin):
+        return None                                      # the outline crosses or touches itself
+    tris = np.array([[origin[i][0] for i in face] for face in faces])
+    area = signed_area(*(flat[tris[:, k]] for k in range(3)))
+    outline = signed_area(np.zeros(2), flat, np.roll(flat, -1, 0)).sum()
+    tris[area * outline < 0] = tris[area * outline < 0][:, ::-1]
+    if len(tris) != count - 2 or abs(np.abs(area).sum() - abs(outline)) > 1e-6 * abs(outline):
+        return None
+    return tris.tolist()
 
 
 def hole_edges(hole):

@@ -923,6 +923,10 @@ closed into printable dental models. Most important: the teeth (the dental segme
     is followed by turning around the vertex, nothing is removed or split;
   - a wall drops from the open border along the occlusal axis to a flat base; only the base outline
     is smoothed (its own new vertices).
+  - the flat base is filled by a constrained Delaunay triangulation, its area checked against the
+    outline (2026-12-09: Blender's own "Triangulate" could fold over and leave a sheet without
+    thickness across the opening, in a mesh still closed); an outline that can't be filled gives an
+    error, no model.
 - Occlusal axis: the reference frame's if there is one, else the direction in which the arch is
   thinnest, pointing away from the open border; "Inverser l'axe" if wrong. (case1's scans: Y.)
 - Two kinds, detected (is the middle of the teeth zone covered by the scan, seen from above?):

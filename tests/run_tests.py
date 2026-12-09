@@ -2049,6 +2049,31 @@ def model_vertices_on_scan(model, scan):
     return sum(tuple(v.co) in scan_points for v in model.data.vertices)
 
 
+def assert_base_faces_down(model, up):
+    """Every triangle of the flat base looks away from the teeth. A reversed one is part of a sheet without
+    thickness folded over the base: the mesh is still closed, so the open edges check can't see it."""
+    co = registration.vertex_coords(model)
+    up = np.array(up)
+    on_base = co @ up < (co @ up).min() + 1e-3
+    base = [p for p in model.data.polygons if all(on_base[list(p.vertices)])]
+    assert base, "the model has a flat base"
+    reversed_faces = [p.index for p in base if np.array(p.normal) @ up >= 0]
+    assert not reversed_faces, f"{len(reversed_faces)} of {len(base)} base triangles face the wrong way"
+
+
+def test_model_base_plate_triangles():
+    """The base's outline is filled exactly, whichever way it turns; a crossed outline is refused."""
+    angles = np.linspace(0, np.pi, 120)
+    ring = [np.stack((r * np.cos(angles), r * np.sin(angles)), 1) for r in (30, 18)]
+    u_shape = np.concatenate((ring[0], ring[1][::-1]))                # a horseshoe seen from below
+    for outline, sign in ((u_shape, 1), (u_shape[::-1].copy(), -1)):
+        tris = np.array(model_base.plate_triangles(outline))
+        areas = model_base.signed_area(*(outline[tris[:, k]] for k in range(3)))
+        assert len(tris) == len(outline) - 2 and np.all(areas * sign > 0), "no triangle reversed"
+    bow_tie = np.array([(0, 0), (10, 10), (10, 0), (0, 10)], float)
+    assert model_base.plate_triangles(bow_tie) is None, "a crossed outline can't be filled"
+
+
 def test_model_base_horseshoe():
     scene = bpy.context.scene
     verts, tris = make_test_case.arch_tube(arch_radius=25, tube_radius=4, z=0)
@@ -2069,6 +2094,7 @@ def test_model_base_horseshoe():
     report = model_base.last_report(model)
     assert not report["palate"] and report["bar"] is not None, report
     assert report["open_edges"] == 0, "the model is closed"
+    assert_base_faces_down(model, report["up_vector"])
     assert report["protected_removed"] == 0 and report["protected_edge"] == 0, report
     assert model_vertices_on_scan(model, scan) == report["kept"], "kept vertices of the scan never move"
     z = np.array([v.co.z for v in model.data.vertices])
@@ -2160,7 +2186,6 @@ def test_model_base_keeps_the_palate():
     bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=20)
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 0], context='FACES')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-    bmesh.ops.reverse_faces(bm, faces=bm.faces[:])   # a palate is seen from inside the dome
     scan = open_scan("Palate scan", bm)
     settings = scene.omfs_model
     settings.scan = scan
@@ -2172,6 +2197,7 @@ def test_model_base_keeps_the_palate():
     assert report["palate"] and report["bar"] is None, report
     assert report["height"] >= 20 + params.MODEL_UNDER_PALATE - 1e-3, "the base goes under the whole palate"
     assert report["open_edges"] == 0
+    assert_base_faces_down(model, report["up_vector"])
     assert model_vertices_on_scan(model, scan) == report["kept"]
     settings.height = params.MODEL_HEIGHT
     for obj in (model, scan):
@@ -2215,6 +2241,7 @@ def test_model_base_upper_without_palate():
         model = model_base.model_of(scene, scan)
         reports[include] = report = model_base.last_report(model)
         assert report["open_edges"] == 0, report
+        assert_base_faces_down(model, report["up_vector"])
         present = {tuple(np.round(p, 4)) for p in registration.vertex_coords(model)}
         assert all(tuple(np.round(p, 4)) in present for p in co[ridge]), "every tooth vertex kept"
         vault = sum(tuple(np.round(p, 4)) in present for p in co[deep])
