@@ -1181,6 +1181,12 @@ class OMFS_PT_model(bpy.types.Panel):
         layout.prop(settings, "flip")
         model = model_base.model_of(context.scene, settings.scan) if model_base.is_scan(settings.scan) else None
         layout.operator("omfs.make_model", text="Recréer le modèle" if model else "Créer le modèle", icon='MESH_CUBE')
+        error = model_base.last_error(model)
+        if error:
+            warn = layout.box()
+            warn.alert = True
+            warn.label(text="Modèle pas à jour", icon='ERROR')
+            draw_text(warn, context, f"{error}. Le modèle affiché est celui des réglages précédents.")
         report = model_base.last_report(model)
         if report:
             col = layout.box().column(align=True)

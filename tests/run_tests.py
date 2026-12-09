@@ -2108,6 +2108,16 @@ def test_model_base_horseshoe():
     bar = bpy.data.objects.get(f"Barre — {model.name}")
     assert bar is None, "no bar left behind"
     settings.use_bar = True
+    # A setting whose base can't be filled: the old model stays, marked out of date until a rebuild works.
+    fill, old_mesh = model_base.plate_triangles, model.data
+    model_base.plate_triangles = lambda flat: None
+    try:
+        settings.height += 1
+    finally:
+        model_base.plate_triangles = fill
+    assert "ne peut pas être fermée" in model_base.last_error(model) and model.data == old_mesh
+    settings.height -= 1
+    assert model_base.last_error(model) == "" and model.data != old_mesh, "rebuilt: up to date again"
     for obj in (model, bpy.data.objects[f"Barre — {model.name}"], scan):
         bpy.data.objects.remove(obj)
 

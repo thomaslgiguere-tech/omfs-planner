@@ -662,9 +662,11 @@ def check(obj):
 def make_model(scene, scan):
     settings = scene.omfs_model
     mesh, report = build(scan, settings)
-    if mesh is None:
-        return report["error"]
     obj = model_of(scene, scan)
+    if mesh is None:
+        if obj is not None:                              # the old model stays: the panel says it is out of date
+            obj["omfs_model_error"] = report["error"]
+        return report["error"]
     if obj is None:
         obj = bpy.data.objects.new(mesh.name, mesh)
         model_collection(scene).objects.link(obj)
@@ -683,12 +685,18 @@ def make_model(scene, scan):
         report["bar_anchored"] = bar_anchored(obj, report["bar"])
         report["pieces"] = pieces_with_bar(obj)
     obj["omfs_model_report"] = str(report)
+    obj.pop("omfs_model_error", None)
     return None
 
 
 def last_report(obj):
     import ast
     return ast.literal_eval(obj.get("omfs_model_report", "{}")) if obj is not None else {}
+
+
+def last_error(obj):
+    """Why the last rebuild failed ("" if it worked): the model shown is then the one of earlier settings."""
+    return obj.get("omfs_model_error", "") if obj is not None else ""
 
 
 # --- Bite check ------------------------------------------------------------------------------
