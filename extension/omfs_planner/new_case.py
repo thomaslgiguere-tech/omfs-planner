@@ -17,7 +17,7 @@ What "Démarrer" does, in order (surgeon, 2026-11-21: a streamlined start instea
    "Dents du bas" + "Mandibule"), and the Case panel points to the next step (Teeth Registration, then the
    reference frame...).
 
-Patient data stays where it is: the segmentation is written next to the CBCT (as the DentalSeg app does), the
+Patient data stays where it is: the segmentation is written next to the CBCT (as the Segmentator app does), the
 volume shown in the slices lives in memory only. The external tools (Python environment with SimpleITK /
 nnU-Net, the segmentation folder with the model weights) are set in the extension's preferences; empty = this
 machine's defaults (params.DICOM_PYTHON, the repo's segmentation folder).

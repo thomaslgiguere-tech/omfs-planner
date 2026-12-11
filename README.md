@@ -25,9 +25,27 @@ Le script installe tout ce qui manque, en sautant ce qui est déjà là ([tools/
 - **Le projet**, dans `~/Projects/omfs-planner`.
 - **L'extension**, reliée à Blender et activée.
 - **La segmentation** : environnement Python (~1 Go) et poids du modèle.
+- **Segmentator**, l'application qui segmente des CBCT sans ouvrir Blender (ci-dessous).
 
 Comptez 15 à 30 min selon la connexion. Relancer la même ligne plus tard sert aussi de mise à jour.
 Ensuite : ouvrez Blender, onglet **OMFS** (touche N dans la vue 3D) > **Case** > **Nouveau cas**.
+
+## Segmentator : segmenter des CBCT sans ouvrir Blender
+
+Une petite application Mac : glissez un ou plusieurs exports DICOM (dossier, DICOMDIR, fichiers sans extension de
+l'hôpital), choisissez la série sur ses vignettes, Démarrer. Les scans passent l'un après l'autre (une file gardée
+même si le Mac redémarre) ; la segmentation `.nrrd` est écrite à côté de l'export, où **Nouveau cas** la retrouve.
+Repères IA, peau et voies aériennes en option. Seule, en une ligne (elle réutilise les outils d'IA déjà installés,
+sinon elle les installe une fois) :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/thomaslgiguere-tech/omfs-planner/main/tools/install_segmentator.sh | sh
+```
+
+Code : [segmentator/](segmentator) (SwiftUI), compilé par [tools/build_segmentator.sh](tools/build_segmentator.sh).
+Nouvelle version : changer `CFBundleShortVersionString` dans `segmentator/Info.plist`, compiler, zipper
+`Segmentator.app` en `Segmentator.zip` (`ditto -c -k --keepParent`) et le joindre à une Release GitHub (nom fixe,
+attendu par l'installateur et la page du site).
 
 ## Installation pas à pas (macOS 14 ou plus récent, puce Apple)
 

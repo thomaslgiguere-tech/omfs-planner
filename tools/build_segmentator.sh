@@ -12,5 +12,6 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14 \
     "$SRC"/Sources/*.swift -o "$APP/Contents/MacOS/Segmentator"
 cp "$SRC/Info.plist" "$APP/Contents/Info.plist"
+cp "$SRC/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"    # redrawn by tools/make_segmentator_icon.swift
 codesign --force --sign - "$APP"       # ad-hoc: enough for an app built on the Mac that runs it
 echo "$APP"

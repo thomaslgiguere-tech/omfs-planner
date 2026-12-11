@@ -10,6 +10,7 @@
 #   4. le projet, cloné dans ~/Projects/omfs-planner (ou mis à jour s'il y est déjà) ;
 #   5. l'extension reliée à Blender et activée ;
 #   6. la segmentation : environnement Python (~1 Go) et poids du modèle (segmentation/install.py).
+#   7. Segmentator.app (DICOM -> segmentation, en file d'attente) compilé sur ce Mac, dans Applications.
 #
 # Variables facultatives : OMFS_DIR (dossier du projet), OMFS_NO_SEGMENTATION=1 (sauter l'étape 6).
 set -e
@@ -25,7 +26,7 @@ say()  { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31mÉCHEC : %s\033[0m\n' "$1" >&2; exit 1; }
 
 # --- 1. Le Mac ----------------------------------------------------------------------------------
-say "1/6 Vérification du Mac"
+say "1/7 Vérification du Mac"
 [ "$(uname -s)" = "Darwin" ] || fail "macOS seulement"
 [ "$(uname -m)" = "arm64" ] || fail "puce Apple (M1 ou plus récente) nécessaire"
 MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
@@ -33,7 +34,7 @@ MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
 echo "macOS $(sw_vers -productVersion), puce Apple : ok"
 
 # --- 2. Blender 5.2 -----------------------------------------------------------------------------
-say "2/6 Blender $BLENDER_SERIES"
+say "2/7 Blender $BLENDER_SERIES"
 version_of() { defaults read "$1/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || echo ""; }
 BLENDER_APP=""
 for app in "/Applications/Blender.app" "/Applications/Blender $BLENDER_SERIES.app"; do
@@ -63,7 +64,7 @@ BLENDER="$BLENDER_APP/Contents/MacOS/Blender"
 BLENDER_PYTHON=$(ls "$BLENDER_APP"/Contents/Resources/"$BLENDER_SERIES"/python/bin/python3.* 2>/dev/null | head -1)
 
 # --- 3. git ---------------------------------------------------------------------------------------
-say "3/6 git (outils Xcode d'Apple)"
+say "3/7 git (outils Xcode d'Apple)"
 if ! xcode-select -p >/dev/null 2>&1; then
     echo "Une fenêtre d'Apple propose d'installer les outils de développement : cliquez Installer."
     xcode-select --install >/dev/null 2>&1 || true
@@ -78,7 +79,7 @@ fi
 echo "git $(git --version | awk '{print $3}') : ok"
 
 # --- 4. Le projet ---------------------------------------------------------------------------------
-say "4/6 Le projet"
+say "4/7 Le projet"
 if [ -d "$DIR/.git" ]; then
     echo "déjà là : $DIR ; mise à jour"
     git -C "$DIR" pull --ff-only || fail "mise à jour refusée : des fichiers ont été modifiés dans $DIR"
@@ -89,7 +90,7 @@ else
 fi
 
 # --- 5. L'extension dans Blender -----------------------------------------------------------------
-say "5/6 Extension reliée à Blender et activée"
+say "5/7 Extension reliée à Blender et activée"
 sh "$DIR/tools/dev_link.sh" "$BLENDER_SERIES"
 # Enable it and save the preferences (Blender in the background, no window).
 "$BLENDER" -b --python-expr "
@@ -102,7 +103,7 @@ print('OMFS_ENABLED', name in bpy.context.preferences.addons)
     || echo "à faire à la main : Blender > Édition > Préférences > Extensions > activer OMFS Planner"
 
 # --- 6. La segmentation ---------------------------------------------------------------------------
-say "6/6 Segmentation (environnement Python ~1 Go + poids du modèle 230 Mo)"
+say "6/7 Segmentation (environnement Python ~1 Go + poids du modèle 230 Mo)"
 if [ "${OMFS_NO_SEGMENTATION:-0}" = "1" ]; then
     echo "sautée (OMFS_NO_SEGMENTATION=1) : bouton « Installer ce qui manque » dans Blender plus tard"
 elif [ -z "$BLENDER_PYTHON" ]; then
@@ -110,6 +111,16 @@ elif [ -z "$BLENDER_PYTHON" ]; then
 else
     "$BLENDER_PYTHON" -I "$DIR/segmentation/install.py" | grep -v '^AVANCE' \
         || echo "Segmentation non installée : relancez depuis Blender (Installation et mises à jour)"
+fi
+
+# --- 7. Segmentator ----------------------------------------------------------------------------------
+say "7/7 Segmentator (DICOM -> segmentation .nrrd, sans ouvrir Blender)"
+if pgrep -xq Segmentator; then
+    echo "Segmentator est ouvert : pas mis à jour (quittez-le et relancez la ligne)"
+else
+    APPS=/Applications; [ -w "$APPS" ] || { APPS="$HOME/Applications"; mkdir -p "$APPS"; }
+    sh "$DIR/tools/build_segmentator.sh" "$APPS" >/dev/null && echo "installé : $APPS/Segmentator.app" \
+        || echo "compilation de Segmentator impossible : téléchargez-le depuis la page du site"
 fi
 
 say "Terminé"

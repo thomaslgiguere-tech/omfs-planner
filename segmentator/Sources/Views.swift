@@ -218,10 +218,14 @@ struct MissingInstallView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Installation IA introuvable", systemImage: "exclamationmark.triangle").font(.title2.bold())
-            Text("Segmentator utilise les outils déjà installés par OMFS Planner (le modèle n'est jamais téléchargé deux fois). "
-                 + "Lance l'installation une fois sur ce Mac : dans Blender, OMFS > Installation et mises à jour > "
-                 + "« Installer ce qui manque », ou dans le Terminal : python3 ~/Projects/omfs-planner/segmentation/install.py")
-                .foregroundStyle(.secondary).textSelection(.enabled)
+            Text("Segmentator utilise les outils d'IA d'OMFS Planner, installés une seule fois par ordinateur (le modèle "
+                 + "n'est jamais téléchargé deux fois, ~15 Go). Pour les installer, colle cette ligne dans le Terminal :")
+                .foregroundStyle(.secondary)
+            Text("curl -fsSL https://raw.githubusercontent.com/thomaslgiguere-tech/omfs-planner/main/tools/install_segmentator.sh | sh")
+                .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+            Text("Ou, si OMFS Planner est déjà là : dans Blender, OMFS > Installation et mises à jour > « Installer ce qui manque ».")
+                .foregroundStyle(.secondary)
             Text("Puis rouvre Segmentator.").foregroundStyle(.secondary)
         }
         .frame(maxWidth: 560).padding(40)

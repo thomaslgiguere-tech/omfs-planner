@@ -10,8 +10,7 @@ Moved here from `~/DentalSegApp` on 2026-11-13, so the tool lives in one place w
 | `dicom_input.py` | Reads the input whatever the export looks like: volume file, DICOM folder, one slice, a whole-volume DICOM, or a hospital PACS export (Sectra: `DICOMDIR`, files without extension in subfolders, several series). DICOM recognised by its content (`DICM` at byte 128), not its name. Series choice: localizer, secondary images and series under 20 slices dropped, then original acquisition, thinnest slices, most slices; a slice picked by hand or `--serie` overrides. `python dicom_input.py <path> --apercus DIR`: the series as JSON, one bone-window preview each (Segmentator app). Shared by `segment.py`, `dicom_to_nrrd.py`, `landmarks_ai.py`, `anatomy_ai.py`. Tests: `tests/test_dicom_input.py`. |
 | `comparer_segmentations.py` | Compares two segmentations of the same scan: identical voxels, Dice per structure, maxilla/mandible swaps, probability gap and voxels crossing the 50 % threshold. |
 | `surfaces.py` | Step 3: labels or probabilities → closed STL surfaces per structure (patient coordinates, LPS); `--comparer A.stl B.stl` gives the distance between two surfaces. |
-| `DentalSeg.applescript` | Drop-on-icon launcher: asks Précis or Rapide, then runs `segment.py` with the `dentalseg` conda env in Terminal. |
-| `DentalSeg.app` | Compiled launcher (not in git; rebuild with `osacompile -o segmentation/DentalSeg.app segmentation/DentalSeg.applescript`). |
+| Segmentator app | Replaces the former DentalSeg AppleScript launcher (2026-12-11): `segmentator/` at the repo root, a Mac app with series previews, a queue, progress and time left. |
 | `model/` | DentalSegmentator weights (236 MB; not in git: large, third-party licence, see the Zenodo record). |
 
 Python environment: made once per computer by `install.py` (OMFS Planner > Installation et mises à jour >
@@ -60,7 +59,7 @@ all defaults in one parameter module, the original volume never modified.
 `segment.py` now runs in **precise mode by default**: test-time augmentation (8 mirrored passes, probabilities
 averaged), sliding windows overlapping more (step 0.35 instead of 0.5), and the probabilities kept
 (`<name>_probabilites.nrrd`, 4D uint8). `--rapide` gives the former setting (no augmentation, step 0.5), and
-keeps the probabilities too. The DentalSeg app asks for the mode at launch (Précis by default, or Rapide). `surfaces.py` turns either the
+keeps the probabilities too. The Segmentator app asks for the mode for each scan (Précis by default, or Rapide). `surfaces.py` turns either the
 labels (staircase) or the probabilities (iso-surface at 50 %, between voxels; only around the cleaned structure,
 so no lost islands come back) into closed STL surfaces in patient coordinates (LPS, like 3D Slicer).
 
