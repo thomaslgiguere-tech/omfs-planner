@@ -707,15 +707,14 @@ def _close_slice_areas(window_areas):
 
 
 class OMFS_OT_slices_open(bpy.types.Operator):
-    """Ouvrir un CBCT : un dossier DICOM (entrer dans le dossier, puis Accepter sans choisir de fichier), un .dcm
-    de la série, ou un volume .nrrd / .nii / .mha. Trois petites vues de coupes (axiale, sagittale, coronale) à
-    gauche, la grande vue 3D à droite"""
+    """Ouvrir un CBCT : un dossier DICOM ou un export de l'hôpital (entrer dans le dossier, puis Accepter sans
+    choisir de fichier), une coupe de la série ou le DICOMDIR (avec ou sans extension), ou un volume .nrrd / .nii /
+    .mha. Trois petites vues de coupes (axiale, sagittale, coronale) à gauche, la grande vue 3D à droite"""
     bl_idname = "omfs.slices_open"
     bl_label = "Ouvrir un CBCT (coupes)…"
 
     filepath: bpy.props.StringProperty(subtype='FILE_PATH')
     directory: bpy.props.StringProperty(subtype='DIR_PATH')
-    filter_glob: bpy.props.StringProperty(default="*.nrrd;*.nii;*.nii.gz;*.mha;*.mhd;*.dcm", options={'HIDDEN'})
 
     @classmethod
     def poll(cls, context):

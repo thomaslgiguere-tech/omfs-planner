@@ -107,6 +107,9 @@ segmentation/install.py      one-time installer (stdlib only): uv, Python 3.12 i
                              requirements.lock.txt, DentalSegmentator weights (SHA-256 checked), ALI-CBCT code
                              (git, pinned commit, in segmentation/ali/, with AMASSS_CLI/) and its weights (segmentation/model/ALI/),
                              AMASSS weights (SKIN, UAW in segmentation/model/AMASSS/)
+segmentation/dicom_input.py  CBCT / CT input for every script: DICOM by content (no extension needed), PACS exports
+                             (DICOMDIR, subfolders, several series: the original axial thinnest series chosen), series
+                             previews as JSON + PNG (tests: tests/test_dicom_input.py)
 segmentation/landmarks_ai.py AI cephalometric landmarks (ALI-CBCT outside Slicer) on the CBCT, in the background
                              from Nouveau cas -> <case>_reperes_ia.json (LPS mm); ali_coords.py fixes ALI's
                              coordinates (tests: tests/test_ali_coords.py)

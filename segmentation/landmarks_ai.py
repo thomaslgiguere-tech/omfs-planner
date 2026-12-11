@@ -34,7 +34,7 @@ SPACING, SPEED, FOV, SPAWN_RADIUS = "[1,0.3]", "[1,1]", "[64,64,64]", "10"
 
 sys.path.insert(0, str(HERE))
 import ali_coords  # noqa: E402
-from segment import read_input  # noqa: E402
+from dicom_input import read_input  # noqa: E402
 
 # ALI_CBCT.py ne connaît que cuda ou cpu : le lanceur impose le device choisi avant qu'il ne le lise.
 LAUNCHER = r"""

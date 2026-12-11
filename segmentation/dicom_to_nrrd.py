@@ -2,8 +2,8 @@
 DICOM → .nrrd en niveaux de gris, pour le visualiseur de coupes d'OMFS Planner (et pour tout le reste : c'est le
 format pivot de l'étape 1 du « 3 en 1 »). Espacement, origine et orientation gardés, en LPS comme 3D Slicer.
 
-Même lecture de série que segment.py (SimpleITK / GDCM : la plus grande série du dossier, ou celle du .dcm
-déposé ; pente et ordonnée de la remise à l'échelle DICOM appliquées). Le volume n'est pas modifié.
+Même lecture que segment.py (dicom_input.py : la meilleure série du dossier ou de l'export, ou celle de la coupe
+déposée ; pente et ordonnée de la remise à l'échelle DICOM appliquées). Le volume n'est pas modifié.
 
 Usage (environnement dentalseg) :
     ~/miniconda3/envs/dentalseg/bin/python segmentation/dicom_to_nrrd.py <dossier DICOM | .dcm | volume> [--sortie fichier.nrrd]
@@ -18,7 +18,7 @@ from pathlib import Path
 import SimpleITK as sitk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from segment import log, read_input  # noqa: E402
+from dicom_input import log, read_input  # noqa: E402
 
 
 def convert(path: Path, out: Path = None) -> Path:

@@ -16,6 +16,7 @@ Accélérations sur la puce Apple (2026-11-16), actives par défaut :
 mais coupe la demi-précision.
 
 Usage : python segment.py [--rapide] [--step 0.35] [--classique | --fp32] [--lot-miroirs 8] [--sortie DOSSIER]
+        [--serie UID]
         <dossier DICOM | .dcm | .nrrd | .nii(.gz) | .mha> [...]
 """
 import argparse
@@ -33,6 +34,9 @@ import numpy as np
 import SimpleITK as sitk
 import nrrd
 from scipy import ndimage
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dicom_input import log, read_input  # noqa: E402
 
 APP_DIR = Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "model"
@@ -56,65 +60,6 @@ SEGMENTS = [
     (5, "Mandibular canal", "#D8654F"),
 ]
 REMOVE_ISLANDS = {1, 2, 3, 4}  # pas le canal mandibulaire, comme dans Slicer
-
-VOLUME_EXTS = (".nrrd", ".nii", ".nii.gz", ".mha", ".mhd")
-
-
-def log(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
-
-
-def read_single_file(path: Path):
-    """Un fichier DICOM qui contient tout le volume. Sortie nommée comme pour une série (d'après son dossier, à côté
-    de ce dossier) : l'extension (new_case.segmentation_result) la retrouve sans avoir à lire le fichier."""
-    try:
-        image = sitk.ReadImage(str(path))
-    except RuntimeError as error:
-        raise RuntimeError(f"{path.name} : fichier illisible comme DICOM ({error})") from None
-    if image.GetDimension() < 3 or image.GetSize()[2] < 2:
-        raise RuntimeError(f"{path.name} est une seule coupe et ses voisines ne sont pas dans son dossier : "
-                           "choisissez le dossier de la série DICOM")
-    log(f"DICOM en un seul fichier : {image.GetSize()[2]} coupes")
-    return image, path.parent.name, path.parent.parent
-
-
-def read_input(path: Path):
-    """Retourne (image SimpleITK, nom de base, dossier de sortie)."""
-    name = path.name
-    if path.is_file() and name.lower().endswith(VOLUME_EXTS):
-        base = name[:-7] if name.lower().endswith(".nii.gz") else path.stem
-        return sitk.ReadImage(str(path)), base, path.parent
-
-    folder = path if path.is_dir() else path.parent
-    reader = sitk.ImageSeriesReader()
-    files_by_series = {}
-    # Le dossier puis ses sous-dossiers (ex. une scène 3D Slicer, DICOM dans un sous-dossier)
-    for sub in [folder] + sorted(p for p in folder.rglob("*") if p.is_dir()):
-        for sid in reader.GetGDCMSeriesIDs(str(sub)) or []:
-            files = reader.GetGDCMSeriesFileNames(str(sub), sid)
-            if len(files) > len(files_by_series.get(sid, ())):
-                files_by_series[sid] = files
-        if files_by_series and path.is_dir() and sub == folder:
-            break
-    series_ids = list(files_by_series)
-    if path.is_file():
-        # Fichier DICOM choisi : on prend la série qui le contient
-        chosen = next((sid for sid, files in files_by_series.items()
-                       if str(path) in files), None)
-        if chosen is None or len(files_by_series[chosen]) == 1:
-            # Seul de sa série : tout le volume dans un seul fichier (DICOM multiframe, export de certains CBCT)
-            return read_single_file(path)
-    else:
-        chosen = None
-    if not series_ids:
-        raise RuntimeError(f"Aucune série DICOM trouvée dans {folder} ni ses sous-dossiers")
-    if chosen is None:
-        chosen = max(files_by_series, key=lambda sid: len(files_by_series[sid]))
-    files = files_by_series[chosen]
-    log(f"Série DICOM : {len(files)} coupes ({len(series_ids)} série(s) dans le dossier)")
-    reader.SetFileNames(files)
-    image = reader.Execute()
-    return image, folder.name, folder.parent
 
 
 def run_nnunet(in_file: Path, out_dir: Path, tta: bool, step: float, probabilities: bool):
@@ -284,12 +229,12 @@ def write_seg_nrrd(seg: sitk.Image, out_path: Path):
 
 
 def process(path: Path, fast: bool = False, step: float = PRECISE_STEP, out_dir: Path = None,
-            classic: bool = False, half: bool = True, mirror_batch: int = MIRROR_BATCH):
+            classic: bool = False, half: bool = True, mirror_batch: int = MIRROR_BATCH, series: str = None):
     start = time.time()
     tta, probabilities = not fast, True
     step = 0.5 if fast else step
     log(f"Lecture de {path}")
-    image, base, out_folder = read_input(path)
+    image, base, out_folder = read_input(path, series)
     out_folder = out_dir or out_folder
     log(f"Volume {image.GetSize()} voxels, espacement {tuple(round(s, 3) for s in image.GetSpacing())} mm")
 
@@ -347,6 +292,7 @@ if __name__ == "__main__":
     parser.add_argument("--fp32", action="store_true", help="garder le lot de miroirs, sans demi-précision")
     parser.add_argument("--lot-miroirs", type=int, default=MIRROR_BATCH,
                         help="versions en miroir passées ensemble au réseau (1 à 8)")
+    parser.add_argument("--serie", default=None, help="identifiant de la série DICOM à prendre (dicom_input.py)")
     parser.add_argument("--sans-ouvrir", action="store_true", help="ne pas montrer le résultat dans le Finder")
     args = parser.parse_args()
     if not args.inputs:
@@ -357,7 +303,7 @@ if __name__ == "__main__":
         try:
             out = process(Path(arg).expanduser().resolve(), args.rapide, args.step,
                           args.sortie.expanduser().resolve() if args.sortie else None,
-                          classic=args.classique, half=not args.fp32, mirror_batch=args.lot_miroirs)
+                          classic=args.classique, half=not args.fp32, mirror_batch=args.lot_miroirs, series=args.serie)
             if not args.sans_ouvrir:
                 notify("DentalSeg", f"Segmentation prête : {out.name}")
                 subprocess.run(["open", "-R", str(out)], check=False)

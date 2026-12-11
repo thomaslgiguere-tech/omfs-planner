@@ -37,7 +37,7 @@ SMOOTH_ITERATIONS = 30       # lissage des surfaces (marches de 0,3 mm visibles 
 KEEP_TRIANGLES = {"SKIN": 0.05, "UAW": 0.3}   # part gardée : ~150-250 k triangles chacune
 
 sys.path.insert(0, str(HERE))
-from segment import read_input  # noqa: E402
+from dicom_input import read_input  # noqa: E402
 
 
 def log(message):
