@@ -474,13 +474,14 @@ struct DoneView: View {
                 }
             }
             VStack(spacing: 0) {
-                ForEach(Array(files.enumerated()), id: \.offset) { n, file in
+                ForEach(Array(scan.files.enumerated()), id: \.offset) { n, file in
                     if n > 0 { Divider() }
                     HStack(spacing: 12) {
                         Image(systemName: "doc").foregroundStyle(.secondary)
-                        Text(file.lastPathComponent)
+                        Text(URL(fileURLWithPath: file.path).lastPathComponent)
                         Spacer()
-                        Text(size(file)).font(.caption).foregroundStyle(.secondary)
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 9)
                 }
@@ -497,7 +498,7 @@ struct DoneView: View {
             HStack {
                 Spacer()
                 Button("Afficher dans le Finder") {
-                    if let first = files.first { NSWorkspace.shared.activateFileViewerSelecting([first]) }
+                    if let first = scan.files.first { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: first.path)]) }
                     else { NSWorkspace.shared.open(scan.resultFolder) }
                 }
                 .buttonStyle(.borderedProminent)
@@ -513,18 +514,6 @@ struct DoneView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// The files this scan wrote: <base>_... next to the export.
-    private var files: [URL] {
-        let folder = scan.output.map { URL(fileURLWithPath: $0).deletingLastPathComponent() } ?? scan.resultFolder
-        let base = scan.output.map { URL(fileURLWithPath: $0).lastPathComponent.replacingOccurrences(of: "_segmentation.seg.nrrd", with: "") } ?? scan.name
-        let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return all.filter { $0.lastPathComponent.hasPrefix(base + "_") }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-
-    private func size(_ url: URL) -> String {
-        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-    }
 }
 
 struct StoppedView: View {

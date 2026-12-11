@@ -51,7 +51,9 @@ final class ScanQueue {
             if cases.contains(where: { $0.input == path && [.inspecting, .ready, .waiting, .running].contains($0.state) }) {
                 continue
             }
-            let scan = ScanCase(input: path, name: ScanCase.name(for: url))
+            var isDir: ObjCBool = false
+            FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+            let scan = ScanCase(input: path, name: ScanCase.name(for: url), isFolder: isDir.boolValue)
             cases.append(scan)
             selection = scan.id
             inspect(scan.id)
@@ -280,6 +282,7 @@ final class ScanQueue {
             cases[i].finished = Date()
             cases[i].stage = ""
             let c = cases[i]
+            if c.state == .done { listFiles(id) }
             switch c.state {
             case .done:
                 let failed = c.steps.filter { $0.status == .failed }.map(\.job.label)
@@ -290,6 +293,18 @@ final class ScanQueue {
         }
         save()
         pump()
+    }
+
+    private func listFiles(_ id: UUID) {
+        guard let scan = cases.first(where: { $0.id == id }) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let files = resultFiles(of: scan)
+            DispatchQueue.main.async {
+                guard let i = self.index(id) else { return }
+                self.cases[i].files = files
+                self.save()
+            }
+        }
     }
 
     // MARK: - Processes
@@ -388,6 +403,8 @@ final class ScanQueue {
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
         cases = saved.cases
         keepAwake = saved.keepAwake
+        // older queue files: list the results of finished scans once, in the background
+        for c in cases where c.state == .done && c.files.isEmpty { listFiles(c.id) }
     }
 }
 

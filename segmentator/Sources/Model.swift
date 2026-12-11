@@ -79,6 +79,7 @@ struct ScanCase: Codable, Identifiable {
     var id = UUID()
     var input: String
     var name: String
+    var isFolder: Bool?              // read once when added (views never touch the disk: macOS may ask permission)
     var state: CaseState = .inspecting
     var series: [SeriesInfo] = []
     var seriesID: String?
@@ -89,6 +90,7 @@ struct ScanCase: Codable, Identifiable {
     var steps: [Step] = []
     var message = ""
     var output: String?              // the .seg.nrrd, once written
+    var files: [ResultFile] = []     // what this scan wrote, listed once when it finished (never from a view)
     var started: Date?
     var finished: Date?
     // the running step: when it started, and segment.py's last PROGRES line
@@ -120,9 +122,7 @@ struct ScanCase: Codable, Identifiable {
     /// The folder the results are written to (next to the export, where Blender's Nouveau cas finds them).
     var resultFolder: URL {
         let url = URL(fileURLWithPath: input)
-        var isDir: ObjCBool = false
-        FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
-        if isDir.boolValue || isVolumeFile { return url.deletingLastPathComponent() }
+        if isFolder == true || isVolumeFile { return url.deletingLastPathComponent() }
         return url.deletingLastPathComponent().deletingLastPathComponent()
     }
 
@@ -162,6 +162,26 @@ struct ScanCase: Codable, Identifiable {
         let remaining = max(0, length - elapsed)
         let overall = (done + fraction * length) / max(done + length + later, 1)
         return (min(overall, 1), remaining + later)
+    }
+}
+
+struct ResultFile: Codable, Hashable {
+    let path: String
+    let bytes: Int
+}
+
+/// The files a finished scan wrote next to the export: <base>_… with the scripts' suffixes. Reading a folder
+/// such as Downloads can wait on macOS's permission prompt: call it off the main thread.
+func resultFiles(of scan: ScanCase) -> [ResultFile] {
+    let seg = scan.output.map { URL(fileURLWithPath: $0) }
+    let folder = seg?.deletingLastPathComponent() ?? scan.resultFolder
+    let base = seg?.lastPathComponent.replacingOccurrences(of: "_segmentation.seg.nrrd", with: "") ?? scan.name
+    let suffixes = ["_segmentation.seg.nrrd", "_probabilites.nrrd", "_reperes_ia.json", "_anatomie_ia.json",
+                    "_peau.stl", "_voies_aeriennes.stl"]
+    return suffixes.compactMap { suffix in
+        let path = folder.appending(path: base + suffix).path
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int else { return nil }
+        return ResultFile(path: path, bytes: size)
     }
 }
 
