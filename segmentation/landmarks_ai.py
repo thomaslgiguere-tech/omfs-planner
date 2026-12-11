@@ -1,6 +1,6 @@
 """Repères céphalométriques par IA (ALI-CBCT, DCBIA / SlicerAutomatedDentalTools), hors de 3D Slicer.
 
-    python landmarks_ai.py [--sortie DOSSIER] [--device mps|cpu] <dossier DICOM | .dcm | .nrrd | .nii.gz>
+    python landmarks_ai.py [--sortie DOSSIER] [--device mps|cpu] [--serie UID] <dossier DICOM | .dcm | .nrrd | .nii.gz>
 
 Travaille sur l'image grise du CBCT (pas sur la segmentation) : peut tourner dès « Démarrer », en même temps que
 segment.py. Pour chaque groupe de poids présent dans model/ALI/ (un modèle par repère), lance ALI_CBCT.py (code
@@ -88,6 +88,7 @@ def main():
     parser.add_argument("entree", type=Path)
     parser.add_argument("--sortie", type=Path, default=None, help="dossier du résultat (défaut : à côté du CBCT)")
     parser.add_argument("--device", default="mps", choices=("mps", "cpu"))
+    parser.add_argument("--serie", default=None, help="identifiant de la série DICOM à prendre (dicom_input.py)")
     args = parser.parse_args()
 
     if not (ALI_CODE / "ALI_CBCT" / "ALI_CBCT.py").exists():
@@ -97,7 +98,7 @@ def main():
         raise SystemExit("Poids des repères IA absents : Installer ce qui manque")
 
     start = time.time()
-    image, base, out_folder = read_input(args.entree.expanduser().resolve())
+    image, base, out_folder = read_input(args.entree.expanduser().resolve(), args.serie)
     out = result_path(base, args.sortie.expanduser().resolve() if args.sortie else out_folder)
     work = Path(tempfile.mkdtemp(prefix="omfs_reperes_"))
     try:

@@ -1,7 +1,7 @@
 """Peau et voies aériennes par IA (AMASSS, DCBIA / SlicerAutomatedDentalTools),
 hors de 3D Slicer.
 
-    python anatomy_ai.py [--sortie DOSSIER] [--device mps|cpu] <dossier DICOM | .dcm | .nrrd | .nii.gz>
+    python anatomy_ai.py [--sortie DOSSIER] [--device mps|cpu] [--serie UID] [--structures SKIN,UAW] <dossier DICOM | .dcm | .nrrd | .nii.gz>
 
 Travaille sur l'image grise du CBCT. AMASSS_CLI.py (code installé dans ali/ par install.py) segmente chaque
 structure avec son modèle nnU-Net (model/AMASSS/<CODE>) ; ce script garde les bons morceaux et en fait des
@@ -151,6 +151,9 @@ def main():
     parser.add_argument("entree", type=Path)
     parser.add_argument("--sortie", type=Path, default=None, help="dossier des résultats (défaut : à côté du CBCT)")
     parser.add_argument("--device", default="mps", choices=("mps", "cpu"))
+    parser.add_argument("--serie", default=None, help="identifiant de la série DICOM à prendre (dicom_input.py)")
+    parser.add_argument("--structures", default=None,
+                        help="codes AMASSS séparés par des virgules (SKIN, UAW ; défaut : tous ceux installés)")
     args = parser.parse_args()
 
     if not AMASSS_CODE.exists():
@@ -158,9 +161,13 @@ def main():
     codes = installed()
     if not codes:
         raise SystemExit("Poids d'AMASSS absents : Installer ce qui manque")
+    if args.structures:
+        codes = [code for code in codes if code in args.structures.upper().split(",")]
+        if not codes:
+            raise SystemExit(f"Aucune des structures demandées n'est installée : {args.structures}")
 
     start = time.time()
-    image, base, out_folder = read_input(args.entree.expanduser().resolve())
+    image, base, out_folder = read_input(args.entree.expanduser().resolve(), args.serie)
     folder = args.sortie.expanduser().resolve() if args.sortie else out_folder
     folder.mkdir(parents=True, exist_ok=True)
     image = sitk.DICOMOrient(image, "LPS")

@@ -37,3 +37,6 @@ segmentation/.tools/
 # Print spike (tools/print_spike): generated files
 tools/print_spike/out/
 segmentation/ali/
+
+# Segmentator: compiled app (tools/build_segmentator.sh)
+segmentator/build/

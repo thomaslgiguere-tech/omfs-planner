@@ -99,6 +99,12 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   anatomy.py                 third background job of Nouveau cas (after the AI landmarks): AMASSS skin and airway
                              imported locked (roles SKIN, AIRWAY, tagged "IA AMASSS")
   ui.py                      sidebar tab "OMFS" in the 3D viewport
+segmentator/                 Segmentator, a small SwiftUI Mac app (compiled on the Mac by tools/build_segmentator.sh, Xcode
+                             command line tools only, no @State: its macro plugin ships only with Xcode): CBCT exports
+                             dropped -> series previews -> « Démarrer » -> queue, one scan at a time (one GPU), kept on disk
+                             (~/Library/Application Support/OMFS Planner/Segmentator), segment.py --progres then the
+                             optional AI landmarks / skin / airway; uses the existing install (installation.json), the
+                             model is never downloaded twice; results next to the export, where Nouveau cas finds them
 app_template/omfs_planner/   Application Template: clean surgical UI + Developer mode
 tools/dev_link.sh            symlinks both into the Blender user dirs (development)
 tools/install_mac.sh         one-line install on a new Mac (curl | sh): Blender 5.2 (SHA-256), Xcode tools, clone,
