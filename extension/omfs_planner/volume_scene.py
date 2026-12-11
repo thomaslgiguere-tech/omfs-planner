@@ -403,7 +403,9 @@ def make_scene(context, volume):
         props.index = k
         if name == "Canal mandibulaire":
             props.min_piece = 0.0              # thin: every piece counts, as in the Slicer extension
-        if not volume.probabilities:
+        if role == 'BONE':
+            props.smooth = params.VOL_SMOOTH_BONE
+        elif not volume.probabilities:
             props.smooth = params.VOL_SMOOTH_LABELS
         mod = obj.modifiers.new(PIECES, 'NODES')
         mod.node_group = pieces_group()

@@ -221,6 +221,7 @@ VOL_THRESHOLD = 50.0            # %: the surface passes where the structure's pr
 VOL_MIN_PIECE = 60.0            # mm3: smaller loose pieces are hidden (same as DentalSegmentator in 3D Slicer)
 VOL_SMOOTH_LABELS = 8           # smoothing passes by default for a label file (staircase surface); 0 for probabilities
 VOL_SMOOTH_FACTOR = 0.5         # strength of one smoothing pass
+VOL_SMOOTH_BONE = 17            # smoothing passes by default for the maxilla and the mandible (surgeon, 2026-12-11)
 VOL_PICK_RADIUS = 4             # voxels: a click this close to a piece picks it
 VOL_UPDATE_DELAY = 0.3          # s without touching a setting before the surface is recomputed
 VOL_EXPECTED_PIECES = {"Maxillaire": 1, "Mandibule": 1, "Canal mandibulaire": 2}   # more than this: a warning
@@ -318,7 +319,7 @@ SEG_CURVE_SHARE = 0.5         # share of the guidance given to the contact-curve
 # --- Slice viewer (slice_viewer.py, slice_core.py; draft 2026-11-21) ---------------------------------------------
 DICOM_PYTHON = "~/miniconda3/envs/dentalseg/bin/python"  # Python with SimpleITK: runs segmentation/dicom_to_nrrd.py
 DICOM_TIMEOUT = 600             # s, reading a DICOM series
-CASE_SEGMENTATION_MODE = 'PRECISE'  # Nouveau cas: 'PRECISE' (~20-30 min, as the DentalSeg app) or 'FAST' (~3-5 min)
+CASE_SEGMENTATION_MODE = 'PRECISE'  # Nouveau cas: 'PRECISE' (~20-30 min, as the Segmentator app) or 'FAST' (~3-5 min)
 CASE_POLL_INTERVAL = 1.0        # s between two looks at the background segmentation
 AI_LANDMARKS_DEVICE = "mps"     # ALI-CBCT: "mps" (GPU, ~3 min on the M5 Pro) or "cpu" (~5 min); same landmarks
 SLICE_PIXEL = 0.0               # mm per slice pixel; 0 = the volume's smallest voxel spacing (no detail lost)
