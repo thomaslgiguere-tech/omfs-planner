@@ -132,12 +132,13 @@ struct ScanCase: Codable, Identifiable {
         [.segmentation] + (landmarks ? [.landmarks] : []) + (anatomyCodes.isEmpty ? [] : [.anatomy])
     }
 
-    /// Seconds, measured on the M5 Pro (precise mode: 32 min on a 512 x 613 x 280 CBCT).
+    /// Seconds, measured on the M5 Pro (2026-12-11, CT 512 x 512 x 285: precise 26 min, landmarks 14 min 30,
+    /// skin 2 min 40).
     func estimate(_ job: Job) -> Double {
         switch job {
-        case .segmentation: precise ? 1900 : 180
-        case .landmarks: 180
-        case .anatomy: 60 * Double(anatomyCodes.count)
+        case .segmentation: precise ? 1600 : 170
+        case .landmarks: 870
+        case .anatomy: 160 * Double(anatomyCodes.count)
         }
     }
 

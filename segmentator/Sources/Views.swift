@@ -349,7 +349,7 @@ struct OptionsView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("En plus de la segmentation").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Toggle("Repères céphalométriques (IA)", isOn: bind(\.landmarks)).disabled(installation?.hasLandmarks != true)
+                Toggle("Repères céphalométriques (IA, ≈ 15 min)", isOn: bind(\.landmarks)).disabled(installation?.hasLandmarks != true)
                 Toggle("Peau", isOn: bind(\.skin)).disabled(installation?.hasAnatomy != true)
                 Toggle("Voies aériennes", isOn: bind(\.airway)).disabled(installation?.hasAnatomy != true)
             }
