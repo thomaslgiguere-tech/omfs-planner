@@ -16,11 +16,12 @@ Accélérations sur la puce Apple (2026-11-16), actives par défaut :
 mais coupe la demi-précision.
 
 Usage : python segment.py [--rapide] [--step 0.35] [--classique | --fp32] [--lot-miroirs 8] [--sortie DOSSIER]
-        [--serie UID]
+        [--serie UID] [--progres]
         <dossier DICOM | .dcm | .nrrd | .nii(.gz) | .mha> [...]
 """
 import argparse
 import itertools
+import json
 import os
 import sys
 import time
@@ -50,6 +51,9 @@ for _var in ("nnUNet_results", "nnUNet_raw", "nnUNet_preprocessed"):
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 MIN_ISLAND_MM3 = 60  # même seuil que DentalSegmentator dans Slicer
 PRECISE_STEP = 0.35  # chevauchement des fenêtres en mode précis (0,5 = réglage nnU-Net par défaut)
+# --progres : part de chaque étape dans la barre d'avancement, et durée estimée de ce qui suit les fenêtres
+PROGRESS_STEPS = {"lecture": 0.03, "preparation": 0.05, "segmentation": 0.85, "ecriture": 0.07}
+AFTER_TILES_S = 90   # export nnU-Net, nettoyage, écriture des .nrrd (M5 Pro, CT 512 x 512 x 285 : 1 min 25)
 
 # Mêmes noms, couleurs et étiquettes que DentalSegmentator dans Slicer
 SEGMENTS = [
@@ -76,6 +80,49 @@ def run_nnunet(in_file: Path, out_dir: Path, tta: bool, step: float, probabiliti
     if probabilities:
         cmd.append("--save_probabilities")
     subprocess.run(cmd, env=env, check=True)
+
+
+class Progress:
+    """--progres : une ligne « PROGRES {json} » par changement d'étape et au plus une par seconde pendant les fenêtres
+    (étape, fraction totale de 0 à 1, secondes restantes si connues), lue par l'application Segmentator.
+    Pendant les fenêtres, la fraction vient du temps (écoulé / écoulé + restant) ; sinon des parts PROGRESS_STEPS.
+    Elle ne recule jamais."""
+    on = False
+
+    def __init__(self):
+        self.total = self.done = 0
+        self.t0 = self.last = self.overall = 0.0
+        self.start = time.time()
+
+    def step(self, name, fraction=0.0, remaining=None, overall=None, **extra):
+        if not self.on:
+            return
+        if overall is None:
+            names = list(PROGRESS_STEPS)
+            before = sum(PROGRESS_STEPS[n] for n in names[:names.index(name)]) if name in PROGRESS_STEPS else 1.0
+            overall = before + PROGRESS_STEPS.get(name, 0) * fraction
+        self.overall = max(self.overall, min(overall, 1.0))
+        line = {"etape": name, "fraction": round(self.overall, 4),
+                "restant_s": None if remaining is None else int(remaining), **extra}
+        print("PROGRES " + json.dumps(line, ensure_ascii=False), flush=True)
+
+    def start_tiles(self, total):
+        self.total, self.done, self.t0, self.last = total, 0, time.time(), 0.0
+        self.step("segmentation", 0.0)
+
+    def tile(self):
+        self.done += 1
+        now = time.time()
+        if now - self.last < 1 and self.done < self.total:
+            return
+        self.last = now
+        per_tile = (now - self.t0) / self.done
+        remaining = per_tile * (self.total - self.done) + AFTER_TILES_S
+        elapsed = now - self.start
+        self.step("segmentation", remaining=remaining, overall=elapsed / (elapsed + remaining))
+
+
+PROGRESS = Progress()
 
 
 def pick_device():
@@ -112,6 +159,10 @@ def make_fast_predictor(step: float, tta: bool, half: bool, mirror_batch: int):
                     self.half = False
             return self.network(batch).float()
 
+        def _internal_predict_sliding_window_return_logits(self, data, slicers, do_on_device=True):
+            PROGRESS.start_tiles(len(slicers))          # recommence si nnU-Net reprend sur le CPU (mémoire)
+            return super()._internal_predict_sliding_window_return_logits(data, slicers, do_on_device)
+
         @torch.inference_mode()
         def _internal_maybe_mirror_and_predict(self, x):
             flips = [()]
@@ -126,6 +177,7 @@ def make_fast_predictor(step: float, tta: bool, half: bool, mirror_batch: int):
                     o = out[i:i + 1]
                     o = torch.flip(o, f) if f else o.clone()
                     total = o if total is None else total.add_(o)
+            PROGRESS.tile()
             return total / len(flips)
 
     device = pick_device()
@@ -234,10 +286,13 @@ def process(path: Path, fast: bool = False, step: float = PRECISE_STEP, out_dir:
     tta, probabilities = not fast, True
     step = 0.5 if fast else step
     log(f"Lecture de {path}")
+    PROGRESS.start = start
+    PROGRESS.step("lecture")
     image, base, out_folder = read_input(path, series)
     out_folder = out_dir or out_folder
     log(f"Volume {image.GetSize()} voxels, espacement {tuple(round(s, 3) for s in image.GetSpacing())} mm")
 
+    PROGRESS.step("preparation")
     work = Path(tempfile.mkdtemp(prefix="dentalseg_"))
     try:
         (work / "in").mkdir()
@@ -255,6 +310,7 @@ def process(path: Path, fast: bool = False, step: float = PRECISE_STEP, out_dir:
         minutes, seconds = divmod(int(time.time() - t0), 60)
         log(f"nnU-Net : {minutes} min {seconds} s")
 
+        PROGRESS.step("ecriture")
         seg = sitk.ReadImage(str(work / "out" / "volume.nii.gz"))
         out_path = out_folder / f"{base}_segmentation.seg.nrrd"
         log("Nettoyage des petits îlots et écriture du .seg.nrrd…")
@@ -273,6 +329,7 @@ def process(path: Path, fast: bool = False, step: float = PRECISE_STEP, out_dir:
 
     minutes, seconds = divmod(int(time.time() - start), 60)
     log(f"Terminé en {minutes} min {seconds} s : {n} segments → {out_path}")
+    PROGRESS.step("termine", remaining=0, sortie=str(out_path))
     return out_path
 
 
@@ -293,11 +350,13 @@ if __name__ == "__main__":
     parser.add_argument("--lot-miroirs", type=int, default=MIRROR_BATCH,
                         help="versions en miroir passées ensemble au réseau (1 à 8)")
     parser.add_argument("--serie", default=None, help="identifiant de la série DICOM à prendre (dicom_input.py)")
+    parser.add_argument("--progres", action="store_true", help="lignes PROGRES {json} pour l'application Segmentator")
     parser.add_argument("--sans-ouvrir", action="store_true", help="ne pas montrer le résultat dans le Finder")
     args = parser.parse_args()
     if not args.inputs:
         print(__doc__)
         sys.exit(1)
+    PROGRESS.on = args.progres
     failures = 0
     for arg in args.inputs:
         try:
@@ -310,5 +369,6 @@ if __name__ == "__main__":
         except Exception as e:
             failures += 1
             log(f"ERREUR pour {arg} : {e}")
+            PROGRESS.step("erreur", message=str(e))
             notify("DentalSeg", f"Échec : {Path(arg).name}")
     sys.exit(1 if failures else 0)

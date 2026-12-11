@@ -15,7 +15,9 @@ ou à la main :  python3 segmentation/install.py
   7. ses poids (un modèle par repère, ~13 Go, sommes SHA-256 vérifiées) dans segmentation/model/ALI/ ;
   8. les poids d'AMASSS (même dépôt, même licence ; peau, voies aériennes ; 2,1 Go
      téléchargés, ~1 Go gardé, somme SHA-256 vérifiée) dans segmentation/model/AMASSS/ ;
-  9. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible.
+  9. un essai : les paquets s'importent, et le GPU de la puce Apple (MPS) est disponible ;
+puis l'emplacement de l'installation est écrit dans LOCATION_FILE : l'application Segmentator s'en sert, sans
+rien retélécharger (le modèle reste ici, un seul exemplaire par ordinateur).
 
 Bibliothèque standard seulement (il tourne avec le Python de Blender). Rien n'est installé hors de ce dossier,
 sauf le cache de uv (~/.cache/uv et ~/.local/share/uv : Python 3.12 et les paquets téléchargés).
@@ -24,6 +26,7 @@ est « TERMINÉ » ou « ÉCHEC : raison ».
 """
 
 import hashlib
+import json
 import os
 import platform
 import shutil
@@ -38,6 +41,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 VENV = HERE / ".venv"
 TOOLS = HERE / ".tools"
+LOCATION_FILE = Path.home() / "Library" / "Application Support" / "OMFS Planner" / "installation.json"
 MODEL = HERE / "model"
 LOCK = HERE / "requirements.lock.txt"
 PYTHON_VERSION = "3.12"
@@ -283,6 +287,13 @@ def test():
     say(f"paquets ok ; {gpu}")
 
 
+def write_location():
+    """Où trouver segment.py et son Python (lu par Segmentator)."""
+    LOCATION_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LOCATION_FILE.write_text(json.dumps({"segmentation": str(HERE), "python": str(venv_python())}, indent=1))
+    say(f"emplacement noté : {LOCATION_FILE}")
+
+
 def main():
     try:
         check_mac()
@@ -294,6 +305,7 @@ def main():
         get_ali_weights()
         get_amasss_weights()
         test()
+        write_location()
     except Failure as error:
         say(f"ÉCHEC : {error}")
         return 1

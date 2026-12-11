@@ -6,7 +6,7 @@ Moved here from `~/DentalSegApp` on 2026-11-13, so the tool lives in one place w
 
 | File | Role |
 |---|---|
-| `segment.py` | CBCT / CT (DICOM folder, `.dcm`, `.nrrd`, `.nii(.gz)`, `.mha`) → DentalSegmentator (nnU-Net, `Dataset111_453CT`, fold 0) on the Apple GPU (MPS) → `<name>_segmentation.seg.nrrd` (next to the input, or `--sortie`), readable by 3D Slicer, plus the probabilities (both modes). Removes islands < 60 mm³ (except the canal), like the Slicer extension. |
+| `segment.py` | CBCT / CT (DICOM folder, `.dcm`, `.nrrd`, `.nii(.gz)`, `.mha`) → DentalSegmentator (nnU-Net, `Dataset111_453CT`, fold 0) on the Apple GPU (MPS) → `<name>_segmentation.seg.nrrd` (next to the input, or `--sortie`), readable by 3D Slicer, plus the probabilities (both modes). Removes islands < 60 mm³ (except the canal), like the Slicer extension. `--progres`: one `PROGRES {json}` line per step and at most one per second during the sliding windows (step, overall fraction, seconds left), for the Segmentator app; `--serie UID` picks the DICOM series. |
 | `dicom_input.py` | Reads the input whatever the export looks like: volume file, DICOM folder, one slice, a whole-volume DICOM, or a hospital PACS export (Sectra: `DICOMDIR`, files without extension in subfolders, several series). DICOM recognised by its content (`DICM` at byte 128), not its name. Series choice: localizer, secondary images and series under 20 slices dropped, then original acquisition, thinnest slices, most slices; a slice picked by hand or `--serie` overrides. `python dicom_input.py <path> --apercus DIR`: the series as JSON, one bone-window preview each (Segmentator app). Shared by `segment.py`, `dicom_to_nrrd.py`, `landmarks_ai.py`, `anatomy_ai.py`. Tests: `tests/test_dicom_input.py`. |
 | `comparer_segmentations.py` | Compares two segmentations of the same scan: identical voxels, Dice per structure, maxilla/mandible swaps, probability gap and voxels crossing the 50 % threshold. |
 | `surfaces.py` | Step 3: labels or probabilities → closed STL surfaces per structure (patient coordinates, LPS); `--comparer A.stl B.stl` gives the distance between two surfaces. |
@@ -16,7 +16,8 @@ Moved here from `~/DentalSegApp` on 2026-11-13, so the tool lives in one place w
 
 Python environment: made once per computer by `install.py` (OMFS Planner > Installation et mises à jour >
 "Installer ce qui manque"): Python 3.12 in `segmentation/.venv` (git-ignored, ~1.1 GB) with the exact versions
-of `requirements.lock.txt`, and the weights in `model/`. The original development machine uses
+of `requirements.lock.txt`, and the weights in `model/`. It then writes where it is installed to `~/Library/Application Support/OMFS Planner/installation.json`
+(segmentation folder, Python): the Segmentator app uses that install, nothing downloaded twice. The original development machine uses
 `~/miniconda3/envs/dentalseg` (still found when `.venv` is absent).
 
 Labels: 1 maxilla & upper skull, 2 mandible, 3 upper teeth, 4 lower teeth, 5 mandibular canal. These map onto
