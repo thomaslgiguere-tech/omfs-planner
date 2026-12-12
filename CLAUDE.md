@@ -31,8 +31,11 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   ops_import.py              "Import Case" operator
   installation.py            "Installation et mises à jour": checklist of this computer's components, "Installer ce qui
                              manque" (segmentation/install.py in the background), git updates (fetch, pull --ff-only)
-  new_case.py                "Nouveau cas": CBCT (one DICOM / .nrrd file, or a DICOM folder) + optional upper / lower
-                             scans (addable later) -> scans imported, AI segmentation in the background (or reused), then the
+  new_case.py                "Nouveau cas" panel: CBCT (one DICOM / .nrrd file, or a DICOM folder), Segmentator's results
+                             (segmentation .nrrd, skin STL, landmarks JSON: prefilled from the CBCT, they follow it; each
+                             field has a file button and a folder button) + optional upper / lower scans; or "Trier par
+                             unités Hounsfield" (one solid thresholded live, volume_scene.open_hounsfield)
+                             -> scans imported, AI segmentation in the background (or the one given), then the
                              AI landmarks (landmarks_ai.py, shown on demand from the Landmarks panel), CBCT in the slices (worker thread), Segmentation workspace
                              when ready, registration partners set on import; next steps ticked in the Case panel
   movement.py                segment movement (Step 5): 6 DOF on the osteotomy plane or frame axes; presets per
@@ -88,8 +91,9 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   ortho_ui.py                "Ostéotomies orthognathiques", "Mouvement du Le Fort" and "Céphalométrie du plan" panels
   volume_scene.py            Segmentation workspace: a DentalSeg .nrrd (drag and drop) -> one live surface per
                              structure (threshold, pieces, smoothing), pieces given to another structure or
-                             deleted (voxel flood fill), then imported into the plan with their roles
-  volume_ui.py               "Segmentation (.nrrd)" entry (OMFS tab) and the "Segmentation" tab
+                             deleted (voxel flood fill), then imported into the plan with their roles; Hounsfield mode:
+                             the CBCT's gray values, one solid "Seuil HU" (role bone), threshold in HU, no corrections
+  volume_ui.py               the "Segmentation" tab (opened from Nouveau cas)
   slice_core.py              slice viewer core, numpy only: grayscale NRRD (LPS), trilinear reslicing, window / level,
                              mesh section by a plane (tests: python3 tests/test_slice_core.py)
   slice_viewer.py            Coupes: three small slice views (axial / sagittal / coronal, split areas) + large free 3D view,

@@ -126,11 +126,67 @@ def scan_problems(case):
 
 
 def input_problems(case):
+    """A CBCT or a segmentation is needed (surgeon, 2026-12-11: Segmentator's results imported directly); every
+    field filled must point to a file that is there."""
     problems = []
-    cbct = clean(case.cbct)
-    if cbct is None or not cbct.exists():
-        problems.append("Choisissez le CBCT (un fichier DICOM, un dossier DICOM ou un .nrrd / .nii)")
+    cbct, segmentation = clean(case.cbct), clean(case.segmentation_file)
+    if cbct is None and segmentation is None:
+        problems.append("Choisissez le CBCT (un fichier DICOM, un dossier DICOM ou un .nrrd / .nii), ou une "
+                        "segmentation (.nrrd)")
+    for label, path in (("CBCT", cbct), ("Segmentation", segmentation), ("Peau", clean(case.skin_file)),
+                        ("Repères", clean(case.landmarks_file))):
+        if path is not None and not path.exists():
+            problems.append(f"{label} introuvable : {path.name}")
+    if case.hounsfield and segmentation is None and cbct is None:
+        problems.append("Le tri par unités Hounsfield demande le CBCT")
     return problems + scan_problems(case)
+
+
+# --- Segmentator's results next to the CBCT, and the file / folder pickers -------------------------
+
+SKIN_SUFFIX = "_peau.stl"
+# field -> (file filter, names looked for in a chosen folder, suffix of the result next to the CBCT)
+FIELDS = {
+    'cbct': ("", (), None),
+    'segmentation_file': ("*.nrrd", ("*_probabilites.nrrd", "*.seg.nrrd", "*.nrrd"), "_probabilites.nrrd"),
+    'upper_file': ("*.stl;*.obj;*.ply", (), None),
+    'lower_file': ("*.stl;*.obj;*.ply", (), None),
+    'skin_file': ("*.stl", ("*" + SKIN_SUFFIX,), SKIN_SUFFIX),
+    'landmarks_file': ("*.json", ("*_reperes_ia.json",), "_reperes_ia.json"),
+}
+
+
+def found_in_folder(field, folder):
+    """The file of this kind in a chosen folder: inside it, else the result written next to it (Segmentator and
+    segment.py write next to a DICOM folder, not inside it). None if there is none."""
+    folder = Path(folder)
+    _glob, patterns, suffix = FIELDS[field]
+    for pattern in patterns:
+        hits = sorted(folder.glob(pattern))
+        if hits:
+            return hits[0]
+    if suffix:
+        beside = _result(folder, suffix)
+        if beside.exists():
+            return beside
+    return None
+
+
+def prefill(case, _context=None):
+    """A CBCT chosen: the results Segmentator (or an earlier Démarrer) wrote next to it fill the fields, so the
+    whole case comes in with one click. Fields filled this way follow the CBCT (another patient's CBCT: replaced,
+    or emptied when nothing is next to it); a file chosen with the buttons is kept. Only exists() checks: runs on
+    every edit of the field."""
+    cbct = clean(case.cbct)
+    auto = set(filter(None, case.autofilled.split(",")))
+    for field in ('segmentation_file', 'skin_file', 'landmarks_file'):
+        if getattr(case, field) and field not in auto:
+            continue
+        path = _result(cbct, FIELDS[field][2]) if cbct is not None and cbct.exists() else None
+        found = path is not None and path.exists()
+        setattr(case, field, str(path) if found else "")
+        (auto.add if found else auto.discard)(field)
+    case.autofilled = ",".join(sorted(auto))
 
 
 def scans_to_import(case):
@@ -542,10 +598,9 @@ class OMFS_OT_new_case(bpy.types.Operator):
         if running():
             self.report({'ERROR'}, "Une segmentation est déjà en cours (Annuler d'abord)")
             return {'CANCELLED'}
-        cbct = clean(case.cbct)
-        result = segmentation_result(cbct)
-        reuse = case.reuse and result.exists()
-        problem = None if reuse else tool_problem()
+        cbct, given = clean(case.cbct), clean(case.segmentation_file)
+        hounsfield = case.hounsfield and given is None
+        problem = None if given is not None or hounsfield else tool_problem()
         if problem:
             self.report({'ERROR'}, problem)
             return {'CANCELLED'}
@@ -553,30 +608,45 @@ class OMFS_OT_new_case(bpy.types.Operator):
             bpy.ops.object.mode_set(mode='OBJECT')
 
         imported = [import_scan(scene, path, arch_id) for arch_id, path in scans_to_import(case)]
+        from . import anatomy
+        skin = clean(case.skin_file)
+        if skin is not None and anatomy.import_surface(scene, skin, "SKIN"):
+            imported.append(scene.objects[anatomy.OBJECTS["SKIN"][0]])
         scene_setup.setup_scene(context)
         scene_setup.frame_all(context)
         if not bpy.app.background:
             view.activate_navigate_tool(context)
         case.slices_message = ""
-        if case.open_slices:
+        if case.open_slices and cbct is not None:
             start_slices(context, cbct)
-        if reuse:
-            case.status, case.result, case.message = 'READY', str(result), ""
+        landmarks = clean(case.landmarks_file)
+        if landmarks is not None:
+            case.lm_status, case.lm_result, case.lm_message = 'READY', str(landmarks), ""
+        if given is not None:
+            case.status, case.result, case.message = 'READY', str(given), ""
             open_segmentation(scene, context)
-            what = "segmentation existante ouverte"
-            landmarks_what = start_case_landmarks(scene, cbct)
+            what = "segmentation ouverte"
+            landmarks_what = "" if landmarks is not None or cbct is None else start_case_landmarks(scene, cbct)
+        elif hounsfield:
+            from . import volume_scene
+            try:
+                volume_scene.open_hounsfield(context, cbct)
+            except (OSError, RuntimeError, ValueError) as error:
+                self.report({'ERROR'}, str(error))
+                return {'CANCELLED'}
+            what = "CBCT ouvert en unités Hounsfield"
+            landmarks_what = "" if landmarks is not None else start_case_landmarks(scene, cbct)
         else:
             # The segmentation first, alone on the GPU, so the workflow can start sooner; the AI landmarks follow
             # when it ends (finish), while the surgeon checks it (surgeon, 2026-11-30).
             start_segmentation(scene, cbct, case.mode == 'PRECISE')
             what = f"segmentation lancée ({'précis' if case.mode == 'PRECISE' else 'rapide'})"
-            landmarks_what = queue_case_landmarks(scene, cbct)
-        from . import anatomy
-        anatomy_what = anatomy.start_case(scene, cbct)
+            landmarks_what = "" if landmarks is not None else queue_case_landmarks(scene, cbct)
+        anatomy_what = "" if skin is not None or cbct is None else anatomy.start_case(scene, cbct)
         for more in (landmarks_what, anatomy_what):
             if more:
                 what += f" ; {more}"
-        scans = " et ".join(obj.name for obj in imported) + " importé(s)" if imported else "CBCT seul"
+        scans = " et ".join(obj.name for obj in imported) + " importé(s)" if imported else "aucun scan"
         self.report({'INFO'}, f"{scans} ; {what}")
         return {'FINISHED'}
 
@@ -610,22 +680,52 @@ class OMFS_OT_case_import_scans(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class OMFS_OT_case_cbct_folder(bpy.types.Operator):
-    """Choisir un dossier DICOM comme CBCT (le champ, lui, prend un fichier)"""
-    bl_idname = "omfs.case_cbct_folder"
-    bl_label = "Dossier DICOM"
+class OMFS_OT_case_pick(bpy.types.Operator):
+    """Choisir le fichier (feuilles) ou le dossier qui le contient (dossier)"""
+    bl_idname = "omfs.case_pick"
+    bl_label = "Choisir"
 
-    directory: bpy.props.StringProperty(subtype='DIR_PATH')
+    field: bpy.props.EnumProperty(items=[(f, f, "") for f in FIELDS], options={'HIDDEN'})
+    folder: bpy.props.BoolProperty(options={'HIDDEN'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE'})
+    filter_glob: bpy.props.StringProperty(default="", options={'HIDDEN', 'SKIP_SAVE'})
     filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
 
+    @classmethod
+    def description(cls, context, properties):
+        what = {'cbct': "le CBCT (DICOM : une coupe, le DICOMDIR ou un fichier sans extension ; ou .nrrd / .nii)",
+                'segmentation_file': "la segmentation (.nrrd de Segmentator ou de 3D Slicer)",
+                'upper_file': "le scan du haut (STL, OBJ, PLY)", 'lower_file': "le scan du bas (STL, OBJ, PLY)",
+                'skin_file': "la peau (STL)", 'landmarks_file': "les repères céphalométriques (JSON)"}[properties.field]
+        if properties.folder:
+            return f"Choisir le dossier qui contient {what}"
+        return f"Choisir directement le fichier : {what}"
+
     def invoke(self, context, event):
+        self.filter_glob = "" if self.folder else FIELDS[self.field][0]
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
     def execute(self, context):
-        if not self.directory:
-            return {'CANCELLED'}
-        context.scene.omfs_case.cbct = self.directory
+        case = context.scene.omfs_case
+        if self.folder:
+            if not self.directory:
+                return {'CANCELLED'}
+            if self.field == 'cbct':
+                path = Path(self.directory)
+            else:
+                path = found_in_folder(self.field, self.directory)
+                if path is None:
+                    self.report({'ERROR'}, f"Rien de ce type dans {Path(self.directory).name} ni à côté")
+                    return {'CANCELLED'}
+        else:
+            if not self.filepath or self.filepath.endswith(("/", "\\")):
+                return {'CANCELLED'}
+            path = Path(self.filepath)
+        setattr(case, self.field, str(path))
+        if self.field != 'cbct':                     # chosen by hand: no longer follows the CBCT
+            case.autofilled = ",".join(f for f in case.autofilled.split(",") if f and f != self.field)
         return {'FINISHED'}
 
 
@@ -673,16 +773,33 @@ def _poll_scan(props, obj):
 
 
 class OMFS_CaseProperties(bpy.types.PropertyGroup):
-    cbct: bpy.props.StringProperty(name="CBCT", subtype='FILE_PATH',
-                                   description="Un fichier DICOM du CBCT (une coupe de la série, ou le volume entier "
-                                               "en un seul fichier), un .nrrd / .nii, ou un dossier DICOM (bouton "
-                                               "dossier à côté)")
-    upper_file: bpy.props.StringProperty(name="Scan du haut", subtype='FILE_PATH',
+    # Plain strings, no FILE_PATH subtype: its own browse button would come first, with a folder icon; the two
+    # buttons drawn next to each field (ui.file_row) say "file" (sheets) and "folder" (surgeon, 2026-12-11).
+    cbct: bpy.props.StringProperty(name="CBCT", update=prefill,
+                                   description="Un fichier DICOM du CBCT (une coupe de la série, le DICOMDIR, un "
+                                               "fichier sans extension de l'hôpital, ou le volume entier), un .nrrd / "
+                                               ".nii, ou un dossier DICOM. Les résultats de Segmentator à côté "
+                                               "remplissent les champs suivants")
+    segmentation_file: bpy.props.StringProperty(
+        name="Segmentation",
+        description="Facultatif : la segmentation déjà faite (…_probabilites.nrrd de Segmentator, ou un .seg.nrrd). "
+                    "Donnée, elle est ouverte au lieu d'être recalculée")
+    upper_file: bpy.props.StringProperty(name="Scan du haut",
                                          description="Facultatif : empreinte optique de l'arcade du haut (STL, OBJ, "
                                                      "PLY). Peut être ajoutée plus tard (Importer les scans)")
-    lower_file: bpy.props.StringProperty(name="Scan du bas", subtype='FILE_PATH',
+    lower_file: bpy.props.StringProperty(name="Scan du bas",
                                          description="Facultatif : empreinte optique de l'arcade du bas (STL, OBJ, "
                                                      "PLY). Peut être ajoutée plus tard (Importer les scans)")
+    skin_file: bpy.props.StringProperty(
+        name="Peau", description="Facultatif : la peau en STL (…_peau.stl de Segmentator), importée verrouillée")
+    landmarks_file: bpy.props.StringProperty(
+        name="Repères", description="Facultatif : les repères céphalométriques par IA (…_reperes_ia.json de "
+                                    "Segmentator). Panneau Landmarks > Afficher les repères IA")
+    autofilled: bpy.props.StringProperty()          # fields filled by prefill (they follow the CBCT)
+    hounsfield: bpy.props.BoolProperty(
+        name="Trier par unités Hounsfield",
+        description="Sans segmentation par IA : un seul solide, là où le CBCT dépasse un seuil d'intensité (unités "
+                    "Hounsfield) que vous réglez en direct. Rapide, sans étiquettes (os, dents et canal ensemble)")
     mode: bpy.props.EnumProperty(
         name="Segmentation", default=params.CASE_SEGMENTATION_MODE,
         items=(('PRECISE', "Précis", "Le volume vu 8 fois en miroir : ~20-30 min (M5 Pro). Le plus sûr sur un "
@@ -716,7 +833,7 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     slices_message: bpy.props.StringProperty()
 
 
-classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_cbct_folder,
+classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_pick,
            OMFS_OT_case_cancel, OMFS_OT_case_open_segmentation, OMFS_OT_case_arches)
 
 

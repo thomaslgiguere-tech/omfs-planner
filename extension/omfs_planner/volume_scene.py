@@ -13,6 +13,10 @@ surface per structure, in the patient's coordinates (LPS, like a 3D Slicer expor
 - "Valider et importer" turns what is shown into ordinary meshes of the plan, with their roles (bone and nerve
   locked), exactly like Import Case does with STL files.
 
+"Trier par unités Hounsfield" (Nouveau cas, surgeon 2026-12-11): the CBCT's own gray values instead of an AI
+segmentation. One solid, "Seuil HU", whose surface passes where the CBCT equals a threshold in Hounsfield units
+set live; no labels (bone, teeth and canal together). Pieces, smoothing, simplification and import work the same.
+
 The voxel data lives in memory only (it is patient data and large): a saved .blend keeps the surfaces, and
 reopening the .nrrd starts again from the file.
 """
@@ -34,6 +38,7 @@ PREFIX = "Seg · "        # objects of the Segmentation scene: the plan's object
 GROUP = "OMFS Volume Pieces"
 PIECES, SMOOTH, SIMPLIFY = "Morceaux", "Lissage", "Simplification"
 ISLAND, ISLAND_VOLUME = "omfs_island", "omfs_island_volume"
+HU_STRUCTURE = ("Seuil HU", 'BONE', (0.89, 0.87, 0.56, 1.0))     # the single solid of the Hounsfield mode
 # (file / object name, role in the plan, colour here: the bones differ so a wrong label shows)
 STRUCTURES = (
     ("Maxillaire", 'BONE', (0.89, 0.87, 0.56, 1.0)),
@@ -48,10 +53,12 @@ STRUCTURES = (
 
 class Volume:
     """A segmentation in memory. data: probabilities (structure, x, y, z) uint8 0-255, or labels (x, y, z)
-    uint8 0-5. directions: 3 x 3, one row per voxel axis (mm, LPS); origin: LPS position of voxel (0, 0, 0)."""
+    uint8 0-5, or (grayscale) the CBCT's own values (x, y, z) in Hounsfield units. directions: 3 x 3, one row per
+    voxel axis (mm, LPS); origin: LPS position of voxel (0, 0, 0)."""
 
-    def __init__(self, data, directions, origin, path=""):
+    def __init__(self, data, directions, origin, path="", grayscale=False):
         self.data, self.directions, self.origin, self.path = data, np.asarray(directions, float), np.asarray(origin, float), path
+        self.grayscale = grayscale
         self.probabilities = data.ndim == 4
         self.undo = []          # [(structure index or None, slices, saved voxels)] of the last correction
 
@@ -64,7 +71,9 @@ class Volume:
         return self.data[k] if self.probabilities else None
 
     def inside(self, k, threshold, crop=(slice(None),) * 3):
-        """Boolean voxels of structure k above the threshold (0-255) in a crop."""
+        """Boolean voxels of structure k above the threshold (0-255; grayscale: HU) in a crop."""
+        if self.grayscale:
+            return self.data[tuple(crop)] >= threshold
         if self.probabilities:
             return self.data[(k,) + tuple(crop)] > threshold
         return self.data[tuple(crop)] == k + 1
@@ -139,12 +148,16 @@ def isosurface(volume, k, threshold):
     for axis in range(3):
         on = np.flatnonzero(inside.any(axis=tuple(a for a in range(3) if a != axis)))
         spans.append(slice(max(on[0] - 1, 0), min(on[-1] + 2, inside.shape[axis])))
-    if volume.probabilities:
+    if volume.grayscale:
+        crop, level = volume.data[tuple(spans)].astype(np.float32), float(threshold)
+    elif volume.probabilities:
         crop, level = volume.data[(k,) + tuple(spans)].astype(np.float32), float(threshold)
     else:
         crop, level = inside[tuple(spans)].astype(np.float32) * 255.0, 127.5
-    grid = openvdb.FloatGrid()
-    grid.copyFromArray(np.ascontiguousarray(np.pad(crop, 1)))
+    # padded and surrounded with a value below the level (HU can be negative): closed surfaces, none at the border
+    outside = min(float(crop.min()), level) - 1.0 if volume.grayscale else 0.0
+    grid = openvdb.FloatGrid(outside)
+    grid.copyFromArray(np.ascontiguousarray(np.pad(crop, 1, constant_values=outside)))
     points, triangles, quads = grid.convertToPolygons(isovalue=level, adaptivity=0.0)
     ijk = points + np.array([s.start for s in spans], float) - 1.0
     triangles, quads = triangles.reshape(-1, 3), quads.reshape(-1, 4)
@@ -246,6 +259,11 @@ def _settings_changed(self, context):
 
 class OMFS_VolumeStructure(bpy.types.PropertyGroup):
     index: bpy.props.IntProperty(default=-1)          # 0-4: which structure of the file (-1: not a structure)
+    label: bpy.props.StringProperty()                 # its name ("" : STRUCTURES[index])
+    hu: bpy.props.FloatProperty(
+        name="Seuil (HU)", default=params.VOL_HU_THRESHOLD, soft_min=-1000.0, soft_max=3000.0, step=1000, precision=0,
+        description="Unités Hounsfield. La surface passe là où le CBCT vaut ce seuil : plus bas, le solide grossit "
+                    "(tissus mous) ; plus haut, il ne garde que l'os dense et l'émail")
     threshold: bpy.props.FloatProperty(
         name="Seuil", default=params.VOL_THRESHOLD, min=5.0, max=95.0, step=100, precision=0, subtype='PERCENTAGE',
         description="La surface passe là où la probabilité de la structure vaut ce seuil. Plus bas: la structure "
@@ -268,6 +286,7 @@ class OMFS_VolumeStructure(bpy.types.PropertyGroup):
 
 class OMFS_VolumeSettings(bpy.types.PropertyGroup):
     is_volume_scene: bpy.props.BoolProperty()
+    hounsfield: bpy.props.BoolProperty()              # the CBCT's gray values, one solid (open_hounsfield)
     source_scene: bpy.props.PointerProperty(type=bpy.types.Scene)
     path: bpy.props.StringProperty(subtype='FILE_PATH')
     target: bpy.props.EnumProperty(
@@ -286,7 +305,12 @@ def structures(scene):
 
 
 def structure_name(obj):
-    return STRUCTURES[obj.omfs_vol.index][0]
+    return obj.omfs_vol.label or STRUCTURES[obj.omfs_vol.index][0]
+
+
+def level(scene, obj):
+    """The value a structure's surface is computed for: HU in the Hounsfield mode, else the threshold (%)."""
+    return obj.omfs_vol.hu if scene.omfs_volume.hounsfield else obj.omfs_vol.threshold
 
 
 def structure(scene, k):
@@ -318,8 +342,9 @@ def rebuild(scene, obj):
     if volume is None:
         return False
     props = obj.omfs_vol
-    fill_mesh(obj.data, isosurface(volume, props.index, props.threshold * 2.55))
-    props.made_for, props.pieces = props.threshold, ""
+    value = level(scene, obj)
+    fill_mesh(obj.data, isosurface(volume, props.index, value if volume.grayscale else value * 2.55))
+    props.made_for, props.pieces = value, ""
     return True
 
 
@@ -357,10 +382,11 @@ def tick():
     changed = False
     for obj in structures(scene):
         props = obj.omfs_vol
-        if abs(props.made_for - props.threshold) > 1e-3 and volume_of(scene) is not None:
+        value = level(scene, obj)
+        if abs(props.made_for - value) > 1e-3 and volume_of(scene) is not None:
             seen = _moving.get(obj.name)
-            if seen is None or seen[0] != props.threshold:
-                _moving[obj.name] = (props.threshold, now)
+            if seen is None or seen[0] != value:
+                _moving[obj.name] = (value, now)
             elif now - seen[1] >= params.VOL_UPDATE_DELAY:
                 rebuild(scene, obj)
                 changed = True
@@ -393,17 +419,23 @@ def make_scene(context, volume):
     if current != scene and not current.omfs_volume.is_volume_scene and not getattr(current, "omfs_print").is_print_scene:
         scene.omfs_volume.source_scene = current
     scene.omfs_volume.path = volume.path
+    scene.omfs_volume.hounsfield = volume.grayscale
     _volumes[scene.name] = volume
-    for k, (name, role, colour) in enumerate(STRUCTURES):
+    for k, (name, role, colour) in enumerate([HU_STRUCTURE] if volume.grayscale else STRUCTURES):
         obj = bpy.data.objects.new(PREFIX + name, bpy.data.meshes.new(PREFIX + name))
         scene.collection.objects.link(obj)
         obj.omfs.role = role            # (sets the role's colour: overwritten just below)
         obj.color = colour              # one colour per structure, so a wrong label shows
         props = obj.omfs_vol
         props.index = k
+        props.label = name
+        if volume.grayscale:
+            props.hu = hounsfield_default(volume)
         if name == "Canal mandibulaire":
             props.min_piece = 0.0              # thin: every piece counts, as in the Slicer extension
-        if role == 'BONE':
+        if volume.grayscale:
+            props.smooth = params.VOL_HU_SMOOTH
+        elif role == 'BONE':
             props.smooth = params.VOL_SMOOTH_BONE
         elif not volume.probabilities:
             props.smooth = params.VOL_SMOOTH_LABELS
@@ -476,6 +508,44 @@ class OMFS_OT_volume_open(bpy.types.Operator):
         show(context, scene)
         kind = "probabilités" if volume.probabilities else "étiquettes (surface en escalier: lissage activé)"
         self.report({'INFO'}, f"Segmentation ouverte: {kind}")
+        return {'FINISHED'}
+
+
+def hounsfield_default(volume):
+    """VOL_HU_THRESHOLD when the CBCT reaches it (calibrated, CT-like values), else a high percentile of its
+    values: an uncalibrated CBCT still opens on a dense solid."""
+    data = volume.data
+    if float(data.max()) > params.VOL_HU_THRESHOLD:
+        return params.VOL_HU_THRESHOLD
+    return float(np.percentile(data[::4, ::4, ::4], 95))
+
+
+def open_hounsfield(context, cbct):
+    """The CBCT's gray values (DICOM read by segmentation/dicom_to_nrrd.py, as for the slices) in the Segmentation
+    workspace, as one solid thresholded in HU. Raises with a French message when the CBCT can't be read."""
+    from . import slice_viewer
+    gray = slice_viewer.load_volume(str(cbct))
+    volume = Volume(gray.data, gray.directions, gray.origin, str(cbct), grayscale=True)
+    if context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    scene = make_scene(context, volume)
+    show(context, scene)
+    return scene
+
+
+class OMFS_OT_volume_hounsfield(bpy.types.Operator):
+    """Rouvrir le CBCT en unités Hounsfield (les voxels ne restent qu'en mémoire)"""
+    bl_idname = "omfs.volume_hounsfield"
+    bl_label = "Rouvrir le CBCT (unités Hounsfield)"
+
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        try:
+            open_hounsfield(context, self.filepath)
+        except (OSError, RuntimeError, ValueError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -612,7 +682,8 @@ class OMFS_OT_volume_reassign(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.scene.omfs_volume.is_volume_scene and volume_of(context.scene) is not None
+        settings = context.scene.omfs_volume      # one unlabelled solid (Hounsfield): nothing to give a piece to
+        return settings.is_volume_scene and not settings.hounsfield and volume_of(context.scene) is not None
 
     def invoke(self, context, event):
         context.window.cursor_modal_set('EYEDROPPER')
@@ -800,7 +871,8 @@ class OMFS_OT_volume_show(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (OMFS_VolumeStructure, OMFS_VolumeSettings, OMFS_OT_volume_open, OMFS_FH_volume, OMFS_OT_volume_reassign,
+classes = (OMFS_VolumeStructure, OMFS_VolumeSettings, OMFS_OT_volume_open, OMFS_OT_volume_hounsfield, OMFS_FH_volume,
+           OMFS_OT_volume_reassign,
            OMFS_OT_volume_undo, OMFS_OT_volume_import, OMFS_OT_volume_back, OMFS_OT_volume_show)
 
 

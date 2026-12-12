@@ -1,32 +1,9 @@
-"""Panels of the Segmentation workspace: an entry in the OMFS tab, and the "Segmentation" tab of its scene."""
+"""Panels of the Segmentation workspace: the "Segmentation" tab of its scene (opened from Nouveau cas)."""
 
 import bpy
 
 from . import params, volume_scene
 from .ui import draw_text
-
-
-class OMFS_PT_volume_entry(bpy.types.Panel):
-    bl_label = "Segmentation (.nrrd)"
-    bl_idname = "OMFS_PT_volume_entry"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "OMFS"
-    bl_order = 2
-    bl_options = {'DEFAULT_CLOSED'}
-
-    @classmethod
-    def poll(cls, context):
-        return not context.scene.omfs_volume.is_volume_scene and not context.scene.omfs_print.is_print_scene
-
-    def draw(self, context):
-        layout = self.layout
-        draw_text(layout, context, "Glissez un fichier de DentalSeg (…_probabilites.nrrd) dans la vue 3D, ou:")
-        row = layout.row()
-        row.scale_y = 1.3
-        row.operator("omfs.volume_open", icon='FILE_VOLUME')
-        if volume_scene.volume_scene() is not None:
-            layout.operator("omfs.volume_show", icon='RESTRICT_VIEW_OFF')
 
 
 class VolumePanel(bpy.types.Panel):
@@ -62,10 +39,18 @@ class OMFS_PT_volume_structures(VolumePanel):
         layout = self.layout
         scene = context.scene
         volume = volume_scene.volume_of(scene)
+        hounsfield = scene.omfs_volume.hounsfield
         if volume is None:
             draw_text(layout, context, "Les voxels ne sont plus en mémoire (Blender a été relancé): rouvrez le "
                                        "fichier pour corriger. Les surfaces affichées peuvent encore être importées.")
-            layout.operator("omfs.volume_open", icon='FILE_VOLUME').filepath = scene.omfs_volume.path
+            if hounsfield:
+                layout.operator("omfs.volume_hounsfield", icon='FILE_VOLUME').filepath = scene.omfs_volume.path
+            else:
+                layout.operator("omfs.volume_open", icon='FILE_VOLUME').filepath = scene.omfs_volume.path
+        elif hounsfield:
+            layout.label(text=f"{bpy.path.basename(scene.omfs_volume.path.rstrip('/'))[-30:]} · unités Hounsfield",
+                         icon='FILE_VOLUME')
+            layout.label(text=f"Valeurs du CBCT : {volume.data.min():.0f} à {volume.data.max():.0f} HU")
         else:
             kind = "probabilités" if volume.probabilities else "étiquettes"
             layout.label(text=f"{bpy.path.basename(scene.omfs_volume.path)[-34:]} · {kind}", icon='FILE_VOLUME')
@@ -81,7 +66,11 @@ class OMFS_PT_volume_structures(VolumePanel):
                 continue
             props = obj.omfs_vol
             col = box.column(align=True)
-            if volume is None or volume.probabilities:
+            if hounsfield:
+                row = col.row(align=True)
+                row.scale_y = 1.3
+                row.prop(props, "hu")
+            elif volume is None or volume.probabilities:
                 col.prop(props, "threshold")
             col.prop(props, "min_piece")
             row = col.row(align=True)
@@ -93,6 +82,10 @@ class OMFS_PT_volume_structures(VolumePanel):
 class OMFS_PT_volume_correct(VolumePanel):
     bl_label = "Corriger un morceau"
     bl_idname = "OMFS_PT_volume_correct"
+
+    @classmethod
+    def poll(cls, context):
+        return super().poll(context) and not context.scene.omfs_volume.hounsfield
 
     def draw(self, context):
         layout = self.layout
@@ -120,7 +113,7 @@ class OMFS_PT_volume_finish(VolumePanel):
         layout.operator("omfs.volume_back", icon='LOOP_BACK')
 
 
-classes = (OMFS_PT_volume_entry, OMFS_PT_volume_structures, OMFS_PT_volume_correct, OMFS_PT_volume_finish)
+classes = (OMFS_PT_volume_structures, OMFS_PT_volume_correct, OMFS_PT_volume_finish)
 
 
 def register():

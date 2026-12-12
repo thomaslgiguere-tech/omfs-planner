@@ -35,10 +35,24 @@ Naming used below (matches the object roles in code):
 
 ### Nouveau cas: one CBCT, scans optional (surgeon, 2026-11-21; CBCT alone 2026-11-30)
 
-The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough, the rest follows.
+The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the rest follows.
 
-- Inputs: the CBCT as **one file** (any .dcm of the series, a whole volume exported as a single DICOM file, or a
-  .nrrd / .nii) or as a DICOM folder (folder button next to the field). The upper and lower intraoral scans
+- Panel, top to bottom (surgeon, 2026-12-11): CBCT, Segmentation (.nrrd), Scans des arcades (Haut, Bas),
+  Résultats de Segmentator (Peau STL, Repères JSON). Each field has two buttons: **stacked sheets** = choose the
+  file itself, **folder** = choose the folder that holds it (the file is found inside it, or next to it, where
+  Segmentator writes). Choosing the CBCT fills Segmentation, Peau and Repères with Segmentator's files next to it
+  (`<case>_probabilites.nrrd`, `_peau.stl`, `_reperes_ia.json`); another CBCT replaces or empties them, a file
+  chosen with a button stays. Given files are used as they are, no AI job for them: the segmentation opens in
+  the Segmentation workspace (button "Importer"), the skin comes in locked, the landmarks are ready for "Afficher
+  les repères IA". A segmentation alone (no CBCT) is enough.
+- "Trier par unités Hounsfield" (checkbox above Démarrer, when no segmentation is given): no AI segmentation.
+  The CBCT opens in the Segmentation workspace as **one solid** ("Seuil HU", role bone) whose surface passes where
+  the CBCT equals a threshold in Hounsfield units, set live (default 400 HU: bone on a CT; an uncalibrated CBCT
+  that never reaches it opens at its 95th percentile). Pieces, smoothing (17), simplification and "Valider et
+  importer" as for a segmentation; no "Corriger un morceau" (one unlabelled solid: bone, teeth and canal
+  together). Real CT 512 x 512 x 285: read 4 s, surface 0.2 s (~2 M faces).
+- Inputs: the CBCT as **one file** (any .dcm of the series, the DICOMDIR or a file without extension of a hospital
+  export, a whole volume exported as a single DICOM file, or a .nrrd / .nii) or as a DICOM folder. The upper and lower intraoral scans
   (STL, OBJ or PLY) are **optional**: the segmentation and the workflow start without them, and "Importer les
   scans" adds them later (without restarting the segmentation, never replacing a scan already there).
   Segmentation mode: Précis (default, ~20-30 min on the M5 Pro, safest on a coarse scan) or Rapide (~3-5 min).
@@ -48,7 +62,8 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
   1. the scans given, if any, are imported (raw coordinates, role Scan), named "Scan du haut" and "Scan du bas";
   2. the AI segmentation (DentalSegmentator, segmentation/segment.py) runs in the background, Blender stays
      usable; the panel shows the elapsed time and the log's last line. If a segmentation of this CBCT already
-     sits next to it (`<folder>_probabilites.nrrd`), it is reused (checkbox), nothing recomputed;
+     sits next to it (`<folder>_probabilites.nrrd`), it fills the Segmentation field and is opened, nothing
+     recomputed (empty the field to compute again);
   3. the CBCT opens in the slice viewer (Coupes), read in a worker thread (checkbox);
   3b. the AI landmarks (ALI-CBCT, segmentation/landmarks_ai.py; checkbox "Repères par IA", on) run in the
      background beside the segmentation, on the CBCT's gray image (they don't need the segmentation): ~3-5 min,
@@ -74,8 +89,9 @@ The streamlined start (OMFS tab > Case > Nouveau cas): the CBCT alone is enough,
   are in the extension's preferences; empty = this machine's defaults.
 - On a computer without the segmentation, the Nouveau cas box says so and offers "Installer ce qui manque"
   (panel Installation et mises à jour: environment ~1 GB + model weights, once, in the background).
-- The former entries stay, folded under "Autres imports": a folder of already segmented STLs (Import Case),
-  a DentalSeg .nrrd, the slice viewer alone.
+- The former entries stay under "Autres imports": a folder of already segmented STLs (Import Case), Set up
+  scene; below, each object of the plan with its role and lock. The separate "Segmentation (.nrrd)" entry is gone
+  (2026-12-11): the .nrrd is the Segmentation field of Nouveau cas (dropping a .nrrd on the 3D view still opens it).
 
 ### Import Case: a folder of segmented meshes
 

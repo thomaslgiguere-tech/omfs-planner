@@ -155,39 +155,46 @@ def imported(scene):
             if obj.omfs.made_by == MADE_BY and obj.get("omfs_amasss") == code}
 
 
+def import_surface(scene, path, code, volume_cm3=None):
+    """One surface (SKIN or UAW) into the plan, locked, replacing the one imported before. Also for a skin STL
+    given directly in Nouveau cas (e.g. Segmentator's <case>_peau.stl). Returns its name, or None."""
+    old = imported(scene).get(code)
+    if old is not None:
+        mesh = old.data
+        bpy.data.objects.remove(old)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    objects = mesh_io.import_mesh(path)
+    if not objects:
+        return None
+    obj = objects[0]
+    for extra in objects[1:]:
+        bpy.data.objects.remove(extra)
+    name, role = OBJECTS[code]
+    obj.name = obj.data.name = name
+    obj.omfs.role = role                       # its colour comes with the role
+    obj.omfs.made_by = MADE_BY
+    obj["omfs_amasss"] = code
+    if volume_cm3 is not None:
+        obj["omfs_volume_cm3"] = volume_cm3
+    if role == 'AIRWAY':
+        obj.show_transparent = True
+    locking.set_locked(obj, True)
+    return name
+
+
 def import_result(scene, result):
     """The surfaces into the plan (each replaces the one imported before). Returns the names imported."""
     data = read(result)
     folder = Path(result).parent
-    done = imported(scene)
     names = []
     for code, filename in data.get("surfaces", {}).items():
         path = folder / filename
         if code not in OBJECTS or not path.exists():
             continue
-        old = done.get(code)
-        if old is not None:
-            mesh = old.data
-            bpy.data.objects.remove(old)
-            if mesh is not None and mesh.users == 0:
-                bpy.data.meshes.remove(mesh)
-        objects = mesh_io.import_mesh(path)
-        if not objects:
-            continue
-        obj = objects[0]
-        for extra in objects[1:]:
-            bpy.data.objects.remove(extra)
-        name, role = OBJECTS[code]
-        obj.name = obj.data.name = name
-        obj.omfs.role = role                       # its colour comes with the role
-        obj.omfs.made_by = MADE_BY
-        obj["omfs_amasss"] = code
-        if code in data.get("volumes_cm3", {}):
-            obj["omfs_volume_cm3"] = data["volumes_cm3"][code]
-        if role == 'AIRWAY':
-            obj.show_transparent = True
-        locking.set_locked(obj, True)
-        names.append(name)
+        name = import_surface(scene, path, code, data.get("volumes_cm3", {}).get(code))
+        if name:
+            names.append(name)
     return names
 
 

@@ -28,7 +28,7 @@ def tool_button(layout, tool_id, text=None):
 
 
 class OMFS_PT_case(bpy.types.Panel):
-    bl_label = "Case"
+    bl_label = "Nouveau cas"
     bl_idname = "OMFS_PT_case"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -40,7 +40,6 @@ class OMFS_PT_case(bpy.types.Panel):
         col = layout.column(align=True)
         col.label(text="Autres imports")
         col.operator("omfs.import_case", text="Dossier de maillages (STL déjà segmentés)", icon='IMPORT')
-        col.operator("omfs.volume_open", text="Segmentation DentalSeg (.nrrd)", icon='FILE_VOLUME')
         col.operator("omfs.setup_scene", icon='SETTINGS')
 
         meshes = [obj for obj in context.scene.objects
@@ -273,38 +272,53 @@ def draw_anatomy_status(layout, context):
         draw_text(col, context, "Peau et voies aériennes (IA) : " + props.message)
 
 
+def file_row(layout, case, field, label, folder=True):
+    """A path field, then its buttons: the file itself (stacked sheets), and the folder that holds it."""
+    row = layout.row(align=True)
+    row.prop(case, field, text=label)
+    op = row.operator("omfs.case_pick", text="", icon='DOCUMENTS')
+    op.field, op.folder = field, False
+    if folder:
+        op = row.operator("omfs.case_pick", text="", icon='FILE_FOLDER')
+        op.field, op.folder = field, True
+
+
 def draw_new_case(context, layout):
-    """Nouveau cas: CBCT + two scans -> Démarrer; then the segmentation's progress and the next steps."""
+    """Nouveau cas: CBCT and/or Segmentator's results, scans -> Démarrer; then the progress and the next steps."""
     from pathlib import Path
+    from . import anatomy, volume_scene
     case = context.scene.omfs_case
     box = layout.box()
-    box.label(text="Nouveau cas", icon='FILE_NEW')
     col = box.column(align=True)
-    row = col.row(align=True)
-    row.prop(case, "cbct", text="CBCT")
-    row.operator("omfs.case_cbct_folder", text="", icon='FILE_FOLDER')
+    file_row(col, case, "cbct", "CBCT")
+    file_row(col, case, "segmentation_file", "Segmentation")
     col.separator()
     col.label(text="Scans des arcades (facultatifs)")
-    col.prop(case, "upper_file", text="Haut")
-    col.prop(case, "lower_file", text="Bas")
-    cbct = new_case.clean(case.cbct)
-    existing = cbct is not None and cbct.exists() and new_case.segmentation_result(cbct).exists()
-    if existing:
-        box.prop(case, "reuse")
-    if not (existing and case.reuse):
+    file_row(col, case, "upper_file", "Haut", folder=False)
+    file_row(col, case, "lower_file", "Bas", folder=False)
+    col.separator()
+    col.label(text="Résultats de Segmentator (facultatifs)")
+    file_row(col, case, "skin_file", "Peau (STL)")
+    file_row(col, case, "landmarks_file", "Repères (JSON)")
+
+    given = bool(case.segmentation_file)
+    hounsfield = case.hounsfield and not given
+    if not given and not hounsfield:
         box.row().prop(case, "mode", expand=True)
-    box.prop(case, "open_slices")
-    row = box.row()
-    lm_problem = new_case.landmark_tool_problem()
-    row.enabled = lm_problem is None
-    row.prop(case, "ai_landmarks", text="Repères par IA" if lm_problem is None else "Repères par IA (non installés)")
-    from . import anatomy
-    row = box.row()
-    an_problem = anatomy.tool_problem()
-    row.enabled = an_problem is None
-    row.prop(context.scene.omfs_anatomy, "enabled",
-             text="Peau et voies aériennes par IA" + ("" if an_problem is None else " (non installé)"))
-    if not (existing and case.reuse) and new_case.tool_problem():
+    if case.cbct:
+        box.prop(case, "open_slices")
+    if case.cbct and not case.landmarks_file:
+        row = box.row()
+        lm_problem = new_case.landmark_tool_problem()
+        row.enabled = lm_problem is None
+        row.prop(case, "ai_landmarks", text="Repères par IA" if lm_problem is None else "Repères par IA (non installés)")
+    if case.cbct and not case.skin_file:
+        row = box.row()
+        an_problem = anatomy.tool_problem()
+        row.enabled = an_problem is None
+        row.prop(context.scene.omfs_anatomy, "enabled",
+                 text="Peau et voies aériennes par IA" + ("" if an_problem is None else " (non installé)"))
+    if not given and not hounsfield and new_case.tool_problem():
         missing = box.column()
         if installation.installing():
             text, percent, _last = installation.install_progress()
@@ -313,14 +327,19 @@ def draw_new_case(context, layout):
                 missing.progress(factor=percent / 100.0, text=f"{percent} %")
         else:
             missing.alert = True
-            draw_text(missing, context, "La segmentation n'est pas encore installée sur cet ordinateur (une seule "
-                                        "fois, ~1 Go). En attendant : Autres imports > dossier de STL segmentés.")
+            draw_text(missing, context, "La segmentation par IA n'est pas encore installée sur cet ordinateur (une "
+                                        "seule fois, ~1 Go). En attendant : une segmentation de Segmentator, le tri "
+                                        "par unités Hounsfield, ou Autres imports > dossier de STL segmentés.")
             missing.alert = False
             missing.operator("omfs.install_missing", icon='IMPORT')
+    if not given:
+        box.prop(case, "hounsfield")
     row = box.row()
     row.scale_y = 1.5
     row.enabled = not new_case.running()
-    row.operator("omfs.new_case", icon='PLAY')
+    row.operator("omfs.new_case", icon='PLAY', text="Importer" if given else "Démarrer")
+    if volume_scene.volume_scene() is not None:
+        box.operator("omfs.volume_show", icon='RESTRICT_VIEW_OFF')
     if case.status != 'NONE' and new_case.missing_scans(context.scene):
         box.operator("omfs.case_import_scans", icon='IMPORT')
 

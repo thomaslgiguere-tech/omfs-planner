@@ -3321,6 +3321,7 @@ def test_new_case_streamlined():
             f"time.sleep(0.5); shutil.copy({str(result)!r}, sys.argv[-1].rstrip('/') + '_probabilites.nrrd')\n")
         moved = folder / "synthetic_probabilites_saved.nrrd"
         result.rename(moved)
+        case.segmentation_file = ""                  # no segmentation given: Démarrer computes one
         new_case.segmentation_python = lambda: Path(sys.executable)
         new_case.segmentation_folder = lambda: tools
         try:
@@ -3774,6 +3775,111 @@ def test_ortho_osteotomies():
     assert not [o for o in scene.objects if o.omfs.made_by == ortho_osteotomy.MADE_BY], "points and sheets removed"
     for obj in (maxilla, mandible):
         bpy.data.objects.remove(obj)
+
+
+
+def write_tetra_stl(path):
+    """A closed tetrahedron, ASCII STL (stands in for Segmentator's skin)."""
+    v = ((0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10))
+    faces = ((0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3))
+    lines = ["solid t"]
+    for f in faces:
+        lines += ["facet normal 0 0 0", "outer loop"] + [f"vertex {v[i][0]} {v[i][1]} {v[i][2]}" for i in f]
+        lines += ["endloop", "endfacet"]
+    Path(path).write_text("\n".join(lines + ["endsolid t"]) + "\n")
+
+
+def test_new_case_segmentator_results():
+    """Nouveau cas with Segmentator's results (surgeon, 2026-12-11): a CBCT fills the segmentation, skin and
+    landmarks fields from the files next to it; another CBCT replaces or empties them, a file chosen by hand stays;
+    the folder buttons find the file inside or next to the folder; a segmentation alone is enough; Importer opens
+    the segmentation, brings the skin in locked and takes the landmarks as ready, without any AI job."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    from omfs_planner import anatomy
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        cbct = folder / "cas"                              # a DICOM export folder, Segmentator's files beside it
+        cbct.mkdir()
+        result, _data, _d, _o = synthetic_segmentation(folder)
+        result.rename(folder / "cas_probabilites.nrrd")
+        write_tetra_stl(folder / "cas_peau.stl")
+        (folder / "cas_reperes_ia.json").write_text(json.dumps({"omfs": {"POG": [0.0, -20.0, -60.0]}}))
+        other = folder / "autre"
+        other.mkdir()
+
+        case.cbct = str(cbct)
+        assert case.segmentation_file == str(folder / "cas_probabilites.nrrd")
+        assert case.skin_file == str(folder / "cas_peau.stl") and case.landmarks_file.endswith("cas_reperes_ia.json")
+        case.cbct = str(other)                             # another patient: nothing of this one is kept
+        assert not case.segmentation_file and not case.skin_file and not case.landmarks_file
+        case.cbct = str(cbct)
+        assert case.segmentation_file
+        assert new_case.found_in_folder('segmentation_file', cbct) == folder / "cas_probabilites.nrrd", "beside it"
+        assert new_case.found_in_folder('skin_file', folder) == folder / "cas_peau.stl", "inside it"
+        assert new_case.found_in_folder('landmarks_file', other) is None
+        bpy.ops.omfs.case_pick('EXEC_DEFAULT', field='skin_file', filepath=str(folder / "cas_peau.stl"))
+        case.cbct = str(other)
+        assert case.skin_file and not case.segmentation_file, "the skin chosen by hand stays"
+        case.cbct = ""
+        case.segmentation_file = str(folder / "cas_probabilites.nrrd")
+        case.landmarks_file = str(folder / "cas_reperes_ia.json")
+        case.open_slices = False
+        assert not new_case.input_problems(case), "a segmentation alone is enough"
+        bpy.ops.omfs.new_case()
+        assert case.status == 'READY' and volume_scene.volume_scene() is not None and not new_case.running()
+        skin = plan.objects.get("Peau")
+        assert skin is not None and skin.omfs.role == 'SKIN' and locking.is_locked(skin)
+        assert case.lm_status == 'READY' and new_case.landmarks_ready(plan) == folder / "cas_reperes_ia.json"
+        assert not anatomy.running() and not new_case.landmarks_running(), "no AI job for files given"
+        bpy.data.objects.remove(skin)
+    scene = volume_scene.volume_scene()
+    if scene is not None:
+        for obj in list(scene.objects):
+            bpy.data.objects.remove(obj)
+        bpy.data.scenes.remove(scene)
+    case.cbct = case.segmentation_file = case.skin_file = case.landmarks_file = case.autofilled = ""
+    case.status, case.lm_status, case.lm_result = 'NONE', 'NONE', ""
+
+
+def test_hounsfield_solid():
+    """"Trier par unités Hounsfield": the CBCT's gray values give one solid, role bone, whose surface follows a
+    threshold in HU; a negative threshold (soft tissue) still gives a closed surface away from the volume's border;
+    no correction tool; imported locked into the plan like the segmentation."""
+    plan = bpy.context.scene
+    shape = (40, 36, 30)
+    x, y, z = np.meshgrid(*[np.arange(n) for n in shape], indexing='ij')
+    r = np.sqrt((x - 20.0) ** 2 + (y - 18.0) ** 2 + (z - 15.0) ** 2)
+    data = np.full(shape, -1000, np.int16)                 # air
+    data[r < 12] = 40                                      # soft tissue
+    data[r < 7] = 1200                                     # bone
+    directions = np.diag((0.5, 0.5, 0.5))
+    volume = volume_scene.Volume(data, directions, np.zeros(3), "cas", grayscale=True)
+    scene = volume_scene.make_scene(bpy.context, volume)
+    try:
+        assert scene.omfs_volume.hounsfield
+        solids = volume_scene.structures(scene)
+        assert len(solids) == 1 and volume_scene.structure_name(solids[0]) == "Seuil HU"
+        obj = solids[0]
+        assert obj.omfs_vol.hu == params.VOL_HU_THRESHOLD and obj.omfs.role == 'BONE'
+
+        def radius():
+            co = np.array([v.co[:] for v in obj.data.vertices])
+            return np.linalg.norm(co - np.array((10.0, 9.0, 7.5)), axis=1).max()
+        assert len(obj.data.polygons) and abs(radius() - 3.5) < 0.6, radius()     # the bone: 7 voxels
+        obj.omfs_vol.hu = -500.0                                                  # soft tissue too
+        volume_scene.rebuild(scene, obj)
+        assert abs(radius() - 6.0) < 0.6, radius()                                # 12 voxels, not the border
+        with bpy.context.temp_override(scene=scene):
+            assert not bpy.types.OMFS_OT_volume_reassign.poll(bpy.context), "one solid: nothing to give a piece to"
+        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+            made = volume_scene.import_structures(bpy.context, scene)
+        assert [o.name for o in made] == ["Seuil HU"] and made[0].omfs.role == 'BONE' and locking.is_locked(made[0])
+        bpy.data.objects.remove(made[0])
+    finally:
+        for o in list(scene.objects):
+            bpy.data.objects.remove(o)
+        bpy.data.scenes.remove(scene)
 
 
 SKIPPED = set()
