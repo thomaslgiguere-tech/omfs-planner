@@ -13,7 +13,7 @@ import bpy
 ROLES = (
     ('BONE', "Bone", "CT/CBCT bone segmentation (locked by default)"),
     ('TEETH', "Teeth", "Teeth segmented from the CT/CBCT"),
-    ('SCAN', "Scan", "Intraoral scan"),
+    ('SCAN', "Empreinte", "Empreinte optique intra-orale (STL d'un scanner intra-oral : couronnes et gencive)"),
     ('NERVE', "Nerve", "Inferior alveolar nerve canal segmented from the CT/CBCT"),
     ('SKIN', "Skin", "Skin surface segmented from the CT/CBCT"),
     ('AIRWAY', "Airway", "Upper airway (pharynx) segmented from the CT/CBCT"),

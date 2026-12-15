@@ -293,7 +293,7 @@ def draw_new_case(context, layout):
     file_row(col, case, "cbct", "CBCT")
     file_row(col, case, "segmentation_file", "Segmentation")
     col.separator()
-    col.label(text="Scans des arcades (facultatifs)")
+    col.label(text="Empreintes optiques des arcades (facultatives)")
     file_row(col, case, "upper_file", "Haut", folder=False)
     file_row(col, case, "lower_file", "Bas", folder=False)
     col.separator()
@@ -338,6 +338,7 @@ def draw_new_case(context, layout):
     row.scale_y = 1.5
     row.enabled = not new_case.running()
     row.operator("omfs.new_case", icon='PLAY', text="Importer" if given else "Démarrer")
+    box.operator("omfs.case_refresh", icon='FILE_REFRESH')
     if volume_scene.volume_scene() is not None:
         box.operator("omfs.volume_show", icon='RESTRICT_VIEW_OFF')
     if case.status != 'NONE' and new_case.missing_scans(context.scene):
@@ -392,7 +393,7 @@ class OMFS_PT_registration(bpy.types.Panel):
         layout = self.layout
         scans = [o for o in context.scene.objects if o.type == 'MESH' and o.omfs.role == 'SCAN']
         if not scans:
-            layout.label(text="No intraoral scan in this case")
+            layout.label(text="Aucune empreinte optique dans ce cas")
             return
         for scan in scans:
             self.draw_scan(context, layout.box(), scan)
@@ -496,7 +497,7 @@ class OMFS_PT_registration(bpy.types.Panel):
             row.operator("omfs.restore_cbct_teeth", icon='LOOP_BACK').teeth_name = teeth.name
             scan = bpy.data.objects.get(name)
             hidden = scan.hide_get()
-            row.operator("omfs.toggle_scan", text="Montrer le scan" if hidden else "Cacher le scan",
+            row.operator("omfs.toggle_scan", text="Montrer l'empreinte" if hidden else "Cacher l'empreinte",
                          icon='HIDE_ON' if hidden else 'HIDE_OFF').scan_name = name
 
 
@@ -512,6 +513,10 @@ class OMFS_PT_landmarks(bpy.types.Panel):
         box = layout.box()
         box.label(text="Repères par IA", icon='OUTLINER_OB_POINTCLOUD')
         draw_ai_landmarks_status(box, context)
+        row = box.row(align=True)
+        row.scale_y = 1.3
+        op = row.operator("omfs.case_pick", text="Importer des repères (JSON)…", icon='DOCUMENTS')
+        op.field, op.folder = 'landmarks_file', False
         row = box.row(align=True)
         if new_case.landmarks_ready(context.scene) is not None:
             row.scale_y = 1.3
@@ -756,7 +761,7 @@ class OMFS_PT_occlusion(bpy.types.Panel):
         if not any(o.type == 'MESH' and o.omfs.role == 'SCAN' for o in context.scene.objects):
             warn = box.column()
             warn.alert = True
-            draw_text(warn, context, "Aucun objet de rôle Scan : réglez le rôle des empreintes sur Scan dans "
+            draw_text(warn, context, "Aucun objet de rôle Empreinte : réglez le rôle des empreintes sur Empreinte dans "
                                      "le panneau Case (ou importez avec Import Case).")
         col = box.column(align=True)
         col.prop(props, "upper")

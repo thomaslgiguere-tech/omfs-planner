@@ -3297,7 +3297,7 @@ def test_new_case_streamlined():
         bpy.context.scene.omfs_anatomy.enabled = False   # so has the AI anatomy
         assert not new_case.input_problems(case)
         bpy.ops.omfs.new_case()
-        upper, lower = plan.objects.get("Scan du haut"), plan.objects.get("Scan du bas")
+        upper, lower = plan.objects.get("Empreinte du haut"), plan.objects.get("Empreinte du bas")
         assert upper is not None and lower is not None and upper.omfs.role == lower.omfs.role == 'SCAN'
         assert case.upper == upper and case.lower == lower and not locking.is_locked(upper)
         assert case.status == 'READY' and volume_scene.volume_scene() is not None, "the existing result is reused"
@@ -3311,7 +3311,7 @@ def test_new_case_streamlined():
         plan.omfs_occlusion.upper = plan.omfs_occlusion.lower = None
 
         bpy.ops.omfs.new_case()                      # again: replaces the scans, never duplicates
-        assert sum(1 for o in plan.objects if o.name.startswith("Scan du haut")) == 1
+        assert sum(1 for o in plan.objects if o.name.startswith("Empreinte du haut")) == 1
 
         tools = folder / "tools"                     # a fresh segmentation, in the background
         (tools / "model" / "Dataset111_453CT").mkdir(parents=True)
@@ -3341,7 +3341,7 @@ def test_new_case_streamlined():
             assert case.status == 'READY' and result.exists(), (case.status, case.message)
         finally:
             new_case.segmentation_python, new_case.segmentation_folder = saved
-    for obj in [o for o in plan.objects if o.omfs.made_by == "Segmentation" or o.name.startswith("Scan du")]:
+    for obj in [o for o in plan.objects if o.omfs.made_by == "Segmentation" or o.name.startswith("Empreinte du")]:
         bpy.data.objects.remove(obj)
     scene = volume_scene.volume_scene()
     if scene is not None:
@@ -3377,7 +3377,7 @@ def test_new_case_cbct_alone():
         assert any("introuvable" in p for p in new_case.input_problems(case)), "a wrong scan path is refused"
         case.upper_file = ""
         bpy.ops.omfs.new_case()
-        assert not any(o.name.startswith("Scan du") for o in plan.objects), "CBCT alone: no scan"
+        assert not any(o.name.startswith("Empreinte du") for o in plan.objects), "CBCT alone: no scan"
         assert case.status == 'READY'
         with bpy.context.temp_override(scene=plan):
             bpy.ops.omfs.volume_import()
@@ -3389,13 +3389,13 @@ def test_new_case_cbct_alone():
         case.upper_file = str(scans[0])
         with bpy.context.temp_override(scene=plan):
             bpy.ops.omfs.case_import_scans()
-        upper = plan.objects.get("Scan du haut")
+        upper = plan.objects.get("Empreinte du haut")
         assert upper is not None and case.upper == upper and upper.omfs.role == 'SCAN'
         assert upper.omfs_reg.bone.name == "Maxillaire"        # (the synthetic segmentation has no teeth)
         assert case.status == 'IMPORTED', "the segmentation was not restarted"
         assert not new_case.missing_scans(plan), "the upper scan is there: not imported twice"
         assert len(new_case.next_steps(plan)) == 4
-    for obj in [o for o in plan.objects if o.omfs.made_by == "Segmentation" or o.name.startswith("Scan du")]:
+    for obj in [o for o in plan.objects if o.omfs.made_by == "Segmentation" or o.name.startswith("Empreinte du")]:
         bpy.data.objects.remove(obj)
     scene = volume_scene.volume_scene()
     if scene is not None:
@@ -3485,7 +3485,7 @@ def test_ai_landmarks_job_and_display():
             new_case.cancel_segmentation()
             new_case.cancel_landmarks()
             new_case.segmentation_python, new_case.segmentation_folder = saved
-    for obj in [o for o in plan.objects if o.omfs.role == 'LANDMARK' or o == bone or o.name.startswith("Scan du")]:
+    for obj in [o for o in plan.objects if o.omfs.role == 'LANDMARK' or o == bone or o.name.startswith("Empreinte du")]:
         bpy.data.objects.remove(obj)
     case.cbct = ""
     case.status, case.lm_status, case.lm_result, case.ai_landmarks = 'NONE', 'NONE', "", True
@@ -3880,6 +3880,54 @@ def test_hounsfield_solid():
         for o in list(scene.objects):
             bpy.data.objects.remove(o)
         bpy.data.scenes.remove(scene)
+
+
+
+def test_case_refresh_reads_the_scene():
+    """"Mettre à jour la scène" (surgeon, 2026-12-14: impressions dropped by hand were not usable, the landmarks
+    JSON never showed): a segmentation put in the CBCT field moves to its own field; optical impressions dropped by
+    hand take the role Empreinte (SCAN, even when set to Teeth), become the upper (by name) and lower (the other)
+    with their teeth and bone; the landmarks JSON is placed on the bone, also as soon as it is chosen with its
+    button; a JSON from another patient (far from the bone) is flagged."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    made = []
+    for name, role, center in (("Maxillaire", 'BONE', (0, 0, 20)), ("Mandibule", 'BONE', (0, 0, -20)),
+                               ("Dents du haut", 'TEETH', (0, -10, 8)), ("Dents du bas", 'TEETH', (0, -10, -8))):
+        obj = box_object(name, role, center, (40, 30, 10))
+        obj.omfs.made_by = "Segmentation"
+        made.append(obj)
+    upper = box_object("Upper scan STL", 'TEETH', (0, -10, 8), (38, 28, 6))     # set to Teeth by mistake
+    lower = box_object("ArchB", 'OTHER', (0, -10, -8), (38, 28, 6))            # no hint in its name
+    lower.name = "LowerScanSTL"
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        nrrd = folder / "cas_probabilites.nrrd"
+        nrrd.write_bytes(b"NRRD0004\n")
+        (folder / "cas_reperes_ia.json").write_text(json.dumps({"omfs": {"POG": [0.0, -15.0, -25.0]}}))
+        case.cbct = str(nrrd)
+        assert case.segmentation_file == str(nrrd) and not case.cbct, "a segmentation is not a CBCT"
+        assert case.landmarks_file == str(folder / "cas_reperes_ia.json"), "found next to the segmentation"
+        case.status = 'IMPORTED'
+        bpy.ops.omfs.case_refresh()
+        assert upper.omfs.role == lower.omfs.role == 'SCAN'
+        assert case.upper == upper and case.lower == lower
+        assert upper.omfs_reg.target.name == "Dents du haut" and upper.omfs_reg.bone.name == "Maxillaire"
+        assert lower.omfs_reg.bone.name == "Mandibule"
+        pog = landmarks.find(plan, 'POG')
+        assert pog is not None and pog.omfs.made_by == landmarks.AI_TAG and case.lm_status == 'READY'
+        assert new_case.landmarks_off_bone(plan, ['POG']) < params.CASE_LANDMARKS_FAR
+        bpy.data.objects.remove(pog)                  # chosen with the button: placed at once, no Démarrer
+        bpy.ops.omfs.case_pick('EXEC_DEFAULT', field='landmarks_file', filepath=str(folder / "cas_reperes_ia.json"))
+        assert landmarks.find(plan, 'POG') is not None
+        (folder / "cas_reperes_ia.json").write_text(json.dumps({"omfs": {"POG": [5000.0, 0.0, 0.0]}}))
+        _done, warnings = new_case.recognize_scene(bpy.context)
+        assert any("autre patient" in w for w in warnings), warnings
+    for obj in made + [upper, lower] + landmarks.all_landmarks(plan):
+        bpy.data.objects.remove(obj)
+    case.upper = case.lower = None
+    case.cbct = case.segmentation_file = case.skin_file = case.landmarks_file = case.autofilled = ""
+    case.status, case.lm_status, case.lm_result = 'NONE', 'NONE', ""
 
 
 SKIPPED = set()

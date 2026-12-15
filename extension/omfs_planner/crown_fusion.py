@@ -756,7 +756,7 @@ class OMFS_OT_restore_cbct_teeth(bpy.types.Operator):
 class OMFS_OT_toggle_scan(bpy.types.Operator):
     """Montrer ou cacher le scan mis de côté"""
     bl_idname = "omfs.toggle_scan"
-    bl_label = "Scan"
+    bl_label = "Empreinte"
     bl_options = {'REGISTER', 'UNDO'}
 
     scan_name: bpy.props.StringProperty()

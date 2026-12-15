@@ -4,7 +4,7 @@ The CBCT is a single file (one slice of a DICOM series, a whole volume in one DI
 DICOM folder (surgeon, 2026-11-30: no folder required, no scans required).
 
 What "Démarrer" does, in order (surgeon, 2026-11-21: a streamlined start instead of three separate entries):
-1. The scan STLs given, if any, are imported (raw coordinates, role Scan), named "Scan du haut" / "Scan du bas".
+1. The scan STLs given, if any, are imported (raw coordinates, role Scan), named "Empreinte du haut" / "Empreinte du bas" (optical impressions, surgeon 2026-12-14).
    "Importer les scans" adds them later without restarting the segmentation.
 2. The AI segmentation (segmentation/segment.py, DentalSegmentator) starts in the background on the CBCT: Blender
    stays usable, the panel shows the elapsed time and the last line of its log. A segmentation already made for
@@ -36,10 +36,11 @@ import time
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
 
 from . import locking, mesh_io, params, registration, roles, scene_setup, view
 
-SCAN_NAMES = {'UPPER': "Scan du haut", 'LOWER': "Scan du bas"}
+SCAN_NAMES = {'UPPER': "Empreinte du haut", 'LOWER': "Empreinte du bas"}
 # Structures of the Segmentation workspace (volume_scene.STRUCTURES) each scan registers onto: (teeth, bone).
 PARTNERS = {'UPPER': ("Dents du haut", "Maxillaire"), 'LOWER': ("Dents du bas", "Mandibule")}
 VOLUME_EXTS = (".nrrd", ".nii", ".nii.gz", ".mha", ".mhd")
@@ -172,17 +173,60 @@ def found_in_folder(field, folder):
     return None
 
 
+SEGMENTATION_SUFFIXES = ("_probabilites.nrrd", ".seg.nrrd", "_segmentation.seg.nrrd")
+
+
+def is_segmentation(path):
+    name = Path(path).name.lower()
+    return name.endswith(SEGMENTATION_SUFFIXES[0]) or name.endswith(SEGMENTATION_SUFFIXES[1])
+
+
+def neighbour(case, suffix):
+    """Where a result with this suffix sits for this case: next to the CBCT, else next to the segmentation given
+    (<case>_probabilites.nrrd -> <case>_peau.stl, <case>_reperes_ia.json). None without either."""
+    cbct, segmentation = clean(case.cbct), clean(case.segmentation_file)
+    if cbct is not None and cbct.exists():
+        return _result(cbct, suffix)
+    if segmentation is not None:
+        name = segmentation.name
+        for ending in (SEGMENTATION_SUFFIXES[2], SEGMENTATION_SUFFIXES[0], SEGMENTATION_SUFFIXES[1]):
+            if name.lower().endswith(ending):
+                return segmentation.with_name(name[:-len(ending)] + suffix)
+    return None
+
+
 def prefill(case, _context=None):
     """A CBCT chosen: the results Segmentator (or an earlier Démarrer) wrote next to it fill the fields, so the
     whole case comes in with one click. Fields filled this way follow the CBCT (another patient's CBCT: replaced,
-    or emptied when nothing is next to it); a file chosen with the buttons is kept. Only exists() checks: runs on
-    every edit of the field."""
+    or emptied when nothing is next to it); a file chosen with the buttons is kept. A segmentation put in the CBCT
+    field moves to its own field. Only exists() checks: runs on every edit of the field. The fields it sets run it
+    again (their own update): a guard keeps it to one pass, else Blender crashes (stack overflow)."""
+    if _prefilling[0]:
+        return
+    _prefilling[0] = True
+    try:
+        _prefill(case)
+    finally:
+        _prefilling[0] = False
+
+
+_prefilling = [False]
+
+
+def _prefill(case):
     cbct = clean(case.cbct)
+    if cbct is not None and cbct.is_file() and is_segmentation(cbct):
+        case.segmentation_file, case.cbct = str(cbct), ""
+        case.autofilled = ",".join(f for f in case.autofilled.split(",") if f and f != 'segmentation_file')
+        cbct = None
     auto = set(filter(None, case.autofilled.split(",")))
     for field in ('segmentation_file', 'skin_file', 'landmarks_file'):
         if getattr(case, field) and field not in auto:
             continue
-        path = _result(cbct, FIELDS[field][2]) if cbct is not None and cbct.exists() else None
+        if field == 'segmentation_file' and (cbct is None or not cbct.exists()):
+            path = None
+        else:
+            path = neighbour(case, FIELDS[field][2])
         found = path is not None and path.exists()
         setattr(case, field, str(path) if found else "")
         (auto.add if found else auto.discard)(field)
@@ -226,6 +270,139 @@ def import_scan(scene, path, arch_id):
     obj.select_set(False)
     setattr(scene.omfs_case, "upper" if arch_id == 'UPPER' else "lower", obj)
     return obj
+
+
+# --- "Mettre à jour la scène": read what is in the plan and in the fields, no AI job ----------------
+
+ARCH_WORDS = {'UPPER': ("upper", "haut", "sup", "maxil"), 'LOWER': ("lower", "bas", "inf", "mand")}
+
+
+def _arch_of(obj):
+    name = obj.name.lower()
+    for arch_id, words in ARCH_WORDS.items():
+        if any(word in name for word in words):
+            return arch_id
+    return None
+
+
+def recognize_scans(scene):
+    """Meshes brought in by hand (drag and drop, File > Import) take their role from their name, a scan's name
+    winning over "teeth" ("Upper scan STL" is a scan); then the scans become the case's upper and lower (by name,
+    else the higher one is the upper) and get their registration partners. Returns the scans found."""
+    for obj in scene.objects:
+        if obj.type != 'MESH' or obj.omfs.made_by:
+            continue
+        guess = roles.role_from_filename(obj.name)
+        if guess == 'SCAN' or (obj.omfs.role == 'OTHER' and guess != 'OTHER'):
+            if obj.omfs.role != guess:
+                obj.omfs.role = guess
+                roles.apply_role_color(obj)
+                locking.set_locked(obj, guess in roles.LOCKED_BY_DEFAULT)
+    case = scene.omfs_case
+    scans = [o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'SCAN']
+    arches = {}
+    for obj in scans:
+        arch_id = _arch_of(obj)
+        if arch_id is not None and arch_id not in arches:
+            arches[arch_id] = obj
+    rest = sorted((o for o in scans if o not in arches.values()),
+                  key=lambda o: sum((o.matrix_world @ Vector(c)).z for c in o.bound_box), reverse=True)
+    for arch_id in ('UPPER', 'LOWER'):
+        if arch_id not in arches and rest:
+            arches[arch_id] = rest.pop(0)              # the higher one first: the upper
+    structures = [o for o in scene.objects if o.type == 'MESH']
+    for arch_id, obj in arches.items():
+        setattr(case, "upper" if arch_id == 'UPPER' else "lower", obj)
+        if obj.omfs_reg.target is None or obj.omfs_reg.bone is None:
+            assign_partners(scene, obj, arch_id, structures)
+    return list(arches.values())
+
+
+def landmarks_off_bone(scene, placed):
+    """Median distance (mm) from the AI landmarks just placed to the bone: large means another patient's file."""
+    from . import landmarks
+    distances = []
+    for landmark_id in placed:
+        obj = landmarks.find(scene, landmark_id)
+        surface = landmarks.nearest_surface(scene, obj.matrix_world.translation) if obj else None
+        if surface is not None:
+            point = obj.matrix_world.translation
+            ok, location, _n, _i = surface.closest_point_on_mesh(surface.matrix_world.inverted() @ point)
+            if ok:
+                distances.append((surface.matrix_world @ location - point).length)
+    return sorted(distances)[len(distances) // 2] if distances else None
+
+
+def place_landmarks_file(scene, path):
+    """A landmarks JSON (Segmentator's <case>_reperes_ia.json) placed in the plan at once, orange, on the nearest
+    bone; landmarks placed by hand stay. Returns (placed, warnings)."""
+    from . import landmarks
+    case = scene.omfs_case
+    case.lm_status, case.lm_result, case.lm_message = 'READY', str(path), ""
+    placed, _kept = landmarks.show_ai(scene, path)
+    warnings = []
+    far = landmarks_off_bone(scene, placed) if placed else None
+    if far is not None and far > params.CASE_LANDMARKS_FAR:
+        warnings.append(f"repères à {far:.0f} mm de l'os en moyenne : fichier d'un autre patient ?")
+    if placed and not any(o.type == 'MESH' and o.omfs.role in ('BONE', 'TEETH') for o in scene.objects):
+        warnings.append("pas encore d'os dans le plan : les repères y seront rattachés à l'import de la segmentation")
+    return placed, warnings
+
+
+def recognize_scene(context):
+    """Everything given or already in the plan, taken in without starting any AI: scan fields imported, scans
+    dropped by hand recognised and paired with their teeth and bone, the skin STL, the landmarks JSON placed
+    (orange, on the bone), the segmentation opened if not imported yet; then units and view. Returns
+    (what was done, warnings)."""
+    from . import anatomy
+    scene = context.scene
+    case = scene.omfs_case
+    done, warnings = [], []
+    for arch_id, path in missing_scans(scene):
+        if path.exists():
+            done.append(import_scan(scene, path, arch_id).name)
+    scans = recognize_scans(scene)
+    if scans:
+        done.append("scans reconnus : " + ", ".join(o.name for o in scans))
+    skin = clean(case.skin_file)
+    if skin is not None and skin.exists() and "SKIN" not in anatomy.imported(scene):
+        if anatomy.import_surface(scene, skin, "SKIN"):
+            done.append("peau importée")
+    marks = clean(case.landmarks_file)
+    if marks is not None and marks.exists() and not landmarks_running():
+        placed, more = place_landmarks_file(scene, marks)
+        if placed:
+            done.append(f"{len(placed)} repères placés")
+        warnings += more
+    segmentation = clean(case.segmentation_file)
+    has_bone = any(o.omfs.made_by == "Segmentation" for o in scene.objects)
+    if segmentation is not None and segmentation.exists() and not has_bone:
+        case.status, case.result, case.message = 'READY', str(segmentation), ""
+        done.append("segmentation ouverte")
+    scene_setup.setup_scene(context)
+    if done and done[-1] == "segmentation ouverte":
+        open_segmentation(scene, context)
+    return done, warnings
+
+
+class OMFS_OT_case_refresh(bpy.types.Operator):
+    """Relire la scène et les champs, sans lancer d'IA : scans glissés dans la vue reconnus (rôle Scan, haut ou
+    bas, dents et os pour Teeth Registration), scans, peau et repères des champs importés (repères placés en
+    orange), segmentation ouverte si elle n'est pas encore importée ; puis millimètres et vue (Set Up Scene)"""
+    bl_idname = "omfs.case_refresh"
+    bl_label = "Mettre à jour la scène"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        done, warnings = recognize_scene(context)
+        text = " ; ".join(done) or "scène à jour : rien de nouveau"
+        if warnings:
+            self.report({'WARNING'}, text + " ; " + " ; ".join(warnings))
+        else:
+            self.report({'INFO'}, text)
+        return {'FINISHED'}
 
 
 # --- Background segmentation ----------------------------------------------------------------------
@@ -655,7 +832,7 @@ class OMFS_OT_case_import_scans(bpy.types.Operator):
     """Importer les scans remplis sans relancer la segmentation. Si la segmentation est déjà importée, chaque scan
     reçoit aussitôt ses partenaires de recalage (dents et os de son arcade)"""
     bl_idname = "omfs.case_import_scans"
-    bl_label = "Importer les scans"
+    bl_label = "Importer les empreintes"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -696,7 +873,7 @@ class OMFS_OT_case_pick(bpy.types.Operator):
     def description(cls, context, properties):
         what = {'cbct': "le CBCT (DICOM : une coupe, le DICOMDIR ou un fichier sans extension ; ou .nrrd / .nii)",
                 'segmentation_file': "la segmentation (.nrrd de Segmentator ou de 3D Slicer)",
-                'upper_file': "le scan du haut (STL, OBJ, PLY)", 'lower_file': "le scan du bas (STL, OBJ, PLY)",
+                'upper_file': "l'empreinte optique du haut (STL, OBJ, PLY)", 'lower_file': "l'empreinte optique du bas (STL, OBJ, PLY)",
                 'skin_file': "la peau (STL)", 'landmarks_file': "les repères céphalométriques (JSON)"}[properties.field]
         if properties.folder:
             return f"Choisir le dossier qui contient {what}"
@@ -726,6 +903,10 @@ class OMFS_OT_case_pick(bpy.types.Operator):
         setattr(case, self.field, str(path))
         if self.field != 'cbct':                     # chosen by hand: no longer follows the CBCT
             case.autofilled = ",".join(f for f in case.autofilled.split(",") if f and f != self.field)
+        if self.field == 'landmarks_file':            # seen at once on the model (surgeon, 2026-12-14)
+            placed, warnings = place_landmarks_file(context.scene, path)
+            text = f"{len(placed)} repères placés (orange) : Redo pour corriger ceux qui ne conviennent pas"
+            self.report({'WARNING'} if warnings else {'INFO'}, " ; ".join([text] + warnings))
         return {'FINISHED'}
 
 
@@ -754,7 +935,7 @@ class OMFS_OT_case_open_segmentation(bpy.types.Operator):
 class OMFS_OT_case_arches(bpy.types.Operator):
     """Prendre les deux scans du nouveau cas comme arcades du haut et du bas"""
     bl_idname = "omfs.case_arches"
-    bl_label = "Arcades du cas (Scan du haut / Scan du bas)"
+    bl_label = "Arcades du cas (empreintes du haut et du bas)"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -781,13 +962,13 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
                                                ".nii, ou un dossier DICOM. Les résultats de Segmentator à côté "
                                                "remplissent les champs suivants")
     segmentation_file: bpy.props.StringProperty(
-        name="Segmentation",
+        name="Segmentation", update=prefill,
         description="Facultatif : la segmentation déjà faite (…_probabilites.nrrd de Segmentator, ou un .seg.nrrd). "
                     "Donnée, elle est ouverte au lieu d'être recalculée")
-    upper_file: bpy.props.StringProperty(name="Scan du haut",
+    upper_file: bpy.props.StringProperty(name="Empreinte du haut",
                                          description="Facultatif : empreinte optique de l'arcade du haut (STL, OBJ, "
                                                      "PLY). Peut être ajoutée plus tard (Importer les scans)")
-    lower_file: bpy.props.StringProperty(name="Scan du bas",
+    lower_file: bpy.props.StringProperty(name="Empreinte du bas",
                                          description="Facultatif : empreinte optique de l'arcade du bas (STL, OBJ, "
                                                      "PLY). Peut être ajoutée plus tard (Importer les scans)")
     skin_file: bpy.props.StringProperty(
@@ -812,8 +993,8 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     open_slices: bpy.props.BoolProperty(name="Ouvrir le CBCT en coupes", default=True,
                                         description="Axiale, sagittale, coronale et 3D (lecture en arrière-plan). "
                                                     "Les surfaces apparaissent en contours sur les coupes")
-    upper: bpy.props.PointerProperty(name="Scan du haut", type=bpy.types.Object, poll=_poll_scan)
-    lower: bpy.props.PointerProperty(name="Scan du bas", type=bpy.types.Object, poll=_poll_scan)
+    upper: bpy.props.PointerProperty(name="Empreinte du haut", type=bpy.types.Object, poll=_poll_scan)
+    lower: bpy.props.PointerProperty(name="Empreinte du bas", type=bpy.types.Object, poll=_poll_scan)
     status: bpy.props.EnumProperty(items=(('NONE', "", ""), ('RUNNING', "En cours", ""), ('READY', "Prête", ""),
                                           ('FAILED', "Échec", ""), ('IMPORTED', "Importée", "")))
     started: bpy.props.FloatProperty()
@@ -833,7 +1014,7 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     slices_message: bpy.props.StringProperty()
 
 
-classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_pick,
+classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_pick, OMFS_OT_case_refresh,
            OMFS_OT_case_cancel, OMFS_OT_case_open_segmentation, OMFS_OT_case_arches)
 
 

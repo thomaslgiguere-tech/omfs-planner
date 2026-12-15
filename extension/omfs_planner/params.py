@@ -223,6 +223,7 @@ VOL_SMOOTH_LABELS = 8           # smoothing passes by default for a label file (
 VOL_SMOOTH_FACTOR = 0.5         # strength of one smoothing pass
 VOL_SMOOTH_BONE = 17            # smoothing passes by default for the maxilla and the mandible (surgeon, 2026-12-11)
 VOL_HU_THRESHOLD = 400.0        # HU: default threshold of "Trier par unités Hounsfield" (bone on a CT; CBCT is uncalibrated)
+CASE_LANDMARKS_FAR = 15.0       # mm: AI landmarks farther than this from the bone (median) -> "another patient?" warning
 VOL_HU_SMOOTH = 17              # smoothing passes by default of that single solid (like the bone)
 VOL_PICK_RADIUS = 4             # voxels: a click this close to a piece picks it
 VOL_UPDATE_DELAY = 0.3          # s without touching a setting before the surface is recomputed

@@ -45,6 +45,14 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
   chosen with a button stays. Given files are used as they are, no AI job for them: the segmentation opens in
   the Segmentation workspace (button "Importer"), the skin comes in locked, the landmarks are ready for "Afficher
   les repères IA". A segmentation alone (no CBCT) is enough.
+- "Mettre à jour la scène" (under Démarrer; surgeon, 2026-12-14): reads the plan and the fields without starting
+  any AI. Meshes dropped by hand take their role from their name (an optical impression's name wins over
+  "teeth"); the impressions (role **Empreinte**: optical intraoral impressions, never called "scan") become the
+  upper (by name, else the higher) and lower, with their CBCT teeth and bone for Teeth Registration; scan, skin
+  and landmark fields are imported; the segmentation opens if not imported yet; then units and view.
+- A landmarks JSON chosen with its button (Nouveau cas, or "Importer des repères (JSON)…" in Landmarks) is placed
+  at once, orange, on the nearest bone; the surgeon corrects the ones he disagrees with (Redo). A file whose
+  landmarks lie far from the bone (median > 15 mm) is flagged: another patient's file?
 - "Trier par unités Hounsfield" (checkbox above Démarrer, when no segmentation is given): no AI segmentation.
   The CBCT opens in the Segmentation workspace as **one solid** ("Seuil HU", role bone) whose surface passes where
   the CBCT equals a threshold in Hounsfield units, set live (default 400 HU: bone on a CT; an uncalibrated CBCT
