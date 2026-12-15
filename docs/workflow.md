@@ -416,6 +416,12 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
     that does not move (gap 0 by default, BONE_REST_GAP, TO TEST by printing). The whole footprint
     must stay 1 mm above the osteotomy plane (refused otherwise). United to the cap like the arm,
     rebuilt with it; the bone mesh is only read. One rest per arm: clicking again near it moves it.
+  - Braces, "Relier les bras (renforts)" (surgeon, 2026-12-14), beside "Appui osseux": one click ties each
+    arm to its neighbour (left to right along the reference frame) with a straight tube (Ø 4 mm,
+    PIN_BRACE_DIAMETER, TO TEST by printing) at the same point along both arms (halfway from the cap by
+    default, "Position sur les bras"). United to the cap like the arms, rebuilt with them (an arm added or
+    a pin removed reties the neighbours); X in the pin settings removes them. A brace closer than 0.5 mm to
+    the bone is reported (move it along the arms).
   - Every part is a generated closed mesh under a Boolean modifier: settings rebuild all parts;
     nothing is cut until Appliquer. Each connection is an Empty "Pin n" at its stop, trash to remove.
     Dimensions in params.py (PIN_*), all TO TEST by printing. Case1: build 0.14 s, cap Boolean 0.6 s.

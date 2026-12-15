@@ -1273,6 +1273,11 @@ tool('PIN_REST', "Appui osseux", 'SNAP_FACE', 'PINS',
      "chape: elle s'appuie aussi sur l'os qui ne bouge pas. Recliquer près du même bras le déplace.",
      "Aucun (le plus proche: Extrude d'une sélection puis Attract to Target)", "",
      operator="omfs.add_bone_rest")(lambda c: None)
+tool('PIN_BRACES', "Relier les bras (renforts)", 'LINKED', 'PINS',
+     "Un clic: un tube relie chaque bras à son voisin, de gauche à droite, au même endroit le long des deux "
+     "bras (au milieu par défaut). Uni à la chape: les bras se renforcent les uns les autres. Refait avec les "
+     "bras; position et diamètre dans les réglages des pins. Averti s'il passe près de l'os.",
+     "Aucun (le plus proche: Meshmix > tube entre deux points)", "", operator="omfs.pin_braces")(lambda c: None)
 
 
 # --- 7. Check ----------------------------------------------------------------------------

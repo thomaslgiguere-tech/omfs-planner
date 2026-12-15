@@ -3015,6 +3015,67 @@ def test_pins():
         bpy.data.objects.remove(landmarks.find(scene, lm))
 
 
+
+def test_pin_braces():
+    """"Relier les bras" (surgeon, 2026-12-14): each arm tied to its neighbour, left to right, by a tube at the same
+    fraction along both arms, united to the cap; rebuilt when a setting changes or a pin goes; removed on request."""
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)
+    bone = box_object("Brace bone", 'BONE', (0, 0, -50), (60, 40, 30))
+    for lm, at in (('MF_R', (-20, 0, -40)), ('MF_L', (20, 0, -40)), ('POG', (0, -20, -55))):
+        landmarks.place(scene, lm, at, bone)
+    bpy.context.view_layer.update()
+    for old in [o for o in scene.objects if o.omfs.role == 'CUT']:
+        bpy.data.objects.remove(old)
+    cut = osteotomy.add_cut(scene)
+    cut.omfs_cut.source = bone
+    bpy.context.view_layer.update()
+    guide = box_object("Brace guide", 'GUIDE', (0, -22, -50), (40, 4, 20))
+    cap = box_object("Brace cap", 'GUIDE', (0, -15, -30), (40, 10, 4))
+    scene.omfs_pins.cap = cap
+    made = []
+    for x in (10, -10, 0):                                       # placed out of order: braces go left to right
+        click = Vector((x, -24, -50))
+        site = pins.add_site(scene, guide, pins.guide_start(scene, guide, click, Vector((0, -1, 0))))
+        made.append(site)
+    pins.add_males(scene, cap)
+    for site in made:
+        x = site.matrix_world.translation.x
+        pins.set_arm(scene, site, cap, Vector((x, -20, -30)), Vector((0, 0, -1)))
+    assert bpy.ops.omfs.pin_braces() == {'FINISHED'}
+    braces = sorted(o.name for o in scene.objects if o.name.startswith(pins.BRACE_PREFIX))
+    assert len(braces) == 2, braces
+    pairs = pins.brace_pairs(scene)
+    assert [round(l.matrix_world.translation.x) for l, _r in pairs] == [-10, 0], "left to right"
+    for name in braces:
+        brace = bpy.data.objects[name]
+        assert any(m.object == brace and m.operation == 'UNION' for m in cap.modifiers), "united to the cap"
+    left, right = pairs[0]
+    p = scene.omfs_pins
+    a = pins.point_along(pins.arm_centre(scene, left), p.brace_at)
+    brace = bpy.data.objects[f"{pins.BRACE_PREFIX}{left.omfs_pin.number}-{right.omfs_pin.number}"]
+    co = np.array([tuple(brace.matrix_world @ v.co) for v in brace.data.vertices])
+    assert np.linalg.norm(co - a, axis=1).min() < p.brace_diameter, "it meets the arm where asked"
+    before = co.copy()
+    p.brace_at = 0.3                                             # settings rebuild the braces
+    co = np.array([tuple(brace.matrix_world @ v.co) for v in brace.data.vertices])
+    assert np.abs(co - before).max() > 0.1
+    pins.remove_site(made[2])                                    # the middle pin goes: its neighbours tied
+    pins.build_braces(scene)
+    braces = [o.name for o in scene.objects if o.name.startswith(pins.BRACE_PREFIX)]
+    assert len(braces) == 1, braces
+    assert bpy.ops.omfs.pin_braces(remove=True) == {'FINISHED'}
+    assert not [o for o in scene.objects if o.name.startswith(pins.BRACE_PREFIX)]
+    assert not any(m.object and m.object.name.startswith(pins.BRACE_PREFIX) for m in cap.modifiers)
+    p.brace_at = params.PIN_BRACE_AT
+    for site in made[:2]:
+        pins.remove_site(site)
+    for obj in (guide, cap, bone, cut):
+        bpy.data.objects.remove(obj)
+    for lm in ('MF_R', 'MF_L', 'POG'):
+        bpy.data.objects.remove(landmarks.find(scene, lm))
+
+
 def test_bone_rest_block():
     # Pure geometry: an arm along X 10 mm above a sphere of bone; the block is as wide as the tube,
     # closed, facing out, and every point of its foot lies on the bone surface.

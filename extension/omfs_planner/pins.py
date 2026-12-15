@@ -17,6 +17,10 @@ rebuilds every part. Each connection is an Empty ("Pin 1"...) at its stop, Z alo
 the guide follows the segment (movement.py), its Empties move with it and every part is rebuilt:
 the arms then reach the pins where they are, not where they were placed.
 
+Braces (renforts, surgeon 2026-12-14): "Relier les bras" ties each arm to its neighbour (left to right) with a
+straight tube at the same point along both arms (PIN_BRACE_AT of the way from the cap), united to the cap like the
+arms and rebuilt with them, so the arms stiffen each other. A brace that comes near the bone is reported.
+
 Bone rest (appui osseux): one click on the bone above the osteotomy and the closest arm gets a
 rectangular block, as wide as the arm, from the arm straight down to the bone; its foot is fitted to
 the bone surface ray by ray (BONE_REST_GRID apart), so the cap also rests exactly on the bone that
@@ -399,9 +403,69 @@ def set_rest(scene, site, bone, point):
     return None
 
 
+BRACE_PREFIX = "Renfort "
+
+
+def point_along(path, fraction):
+    """The point at `fraction` of a polyline's length."""
+    s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))))
+    at = fraction * s[-1]
+    return np.array([np.interp(at, s, path[:, i]) for i in range(3)])
+
+
+def brace_pairs(scene):
+    """[(left site, right site)]: the arms of the cutting guide in order across the face (reference frame's
+    left-right axis, else world X), each with its neighbour."""
+    arms = [site for site in sites(scene) if site.omfs_pin.has_arm and site.omfs_pin.cap is not None]
+    frame = reference_frame.find_frame(scene)
+    side = np.array(frame.matrix_world.col[0].xyz) if frame else np.array((1.0, 0.0, 0.0))
+    arms.sort(key=lambda site: float(np.asarray(site.matrix_world.translation) @ side))
+    return list(zip(arms, arms[1:]))
+
+
+def brace_clearance(scene, path):
+    """Smallest distance (mm) from a brace's centre line to the bone, minus its radius (None without bone)."""
+    best = None
+    for bone in (o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'BONE' and not o.hide_get()):
+        to_local = bone.matrix_world.inverted()
+        for point in path:
+            ok, location, _normal, _index = bone.closest_point_on_mesh(to_local @ Vector(point))
+            if ok:
+                d = (bone.matrix_world @ location - Vector(point)).length
+                best = d if best is None else min(best, d)
+    return None if best is None else best - scene.omfs_pins.brace_diameter / 2
+
+
+def build_braces(scene):
+    """(Re)make the braces between neighbouring arms, or remove them when switched off. Returns a warning or None."""
+    p = scene.omfs_pins
+    wanted = {}
+    if p.braces:
+        for left, right in brace_pairs(scene):
+            a = point_along(arm_centre(scene, left), p.brace_at)
+            b = point_along(arm_centre(scene, right), p.brace_at)
+            if np.linalg.norm(b - a) < 1e-3:
+                continue
+            ahead = (b - a) / np.linalg.norm(b - a) * (p.arm_diameter / 4)      # its ends go into the arms
+            wanted[f"{BRACE_PREFIX}{left.omfs_pin.number}-{right.omfs_pin.number}"] = (
+                np.linspace(a - ahead, b + ahead, 16), left)
+    for obj in [o for o in bpy.data.objects if o.omfs.made_by == PART_TAG and o.name.startswith(BRACE_PREFIX)]:
+        if obj.name not in wanted:
+            remove_part(obj)
+    warnings = []
+    for name, (path, site) in wanted.items():
+        brace = make_part(name, *tube(path, p.brace_diameter / 2), site.users_collection[0])
+        boolean_on(site.omfs_pin.cap, brace, 'UNION', 'MANIFOLD')
+        clearance = brace_clearance(scene, path[1:-1])
+        if clearance is not None and clearance < params.PIN_BRACE_BONE_CLEARANCE:
+            warnings.append(f"{name} à {max(clearance, 0):.1f} mm de l'os: déplacez-le le long des bras")
+    return "; ".join(warnings) or None
+
+
 def build_all(scene):
     warnings = [w for kind in ('GUIDE', 'MODEL') for w in (build(scene, site) for site in sites(scene, kind)) if w]
-    return "; ".join(warnings) or None
+    warnings.append(build_braces(scene))
+    return "; ".join(w for w in warnings if w) or None
 
 
 def guide_start(scene, guide, click, surface_normal):
@@ -599,6 +663,14 @@ class OMFS_PinSettings(bpy.types.PropertyGroup):
     arm_diameter: _dim("Ø du bras", params.PIN_ARM_DIAMETER, "Diamètre du tube qui part de la chape", 0.5)
     rest_thickness: _dim("Épaisseur de l'appui", params.BONE_REST_THICKNESS,
                          "Appui osseux: longueur du bloc le long du bras (sa largeur = le Ø du bras)", 0.5)
+    braces: bpy.props.BoolProperty(
+        name="Renforts entre les bras", default=False, update=_on_dims,
+        description="Un tube relie chaque bras à son voisin (de gauche à droite), uni à la chape: les bras se "
+                    "renforcent les uns les autres")
+    brace_at: bpy.props.FloatProperty(
+        name="Position sur les bras", default=params.PIN_BRACE_AT, min=0.05, max=0.95, subtype='FACTOR',
+        update=_on_dims, description="Où le renfort rejoint chaque bras: 0 = à la chape, 1 = au dos de la pin")
+    brace_diameter: _dim("Ø du renfort", params.PIN_BRACE_DIAMETER, "Diamètre du tube entre deux bras", 0.5)
     rest_gap: _dim("Jeu de l'appui", params.BONE_REST_GAP,
                    "Appui osseux: espace laissé entre le bloc et l'os (0 = contact exact)")
     stem_diameter: _dim("Ø de la tige", params.PIN_STEM_DIAMETER,
@@ -731,6 +803,7 @@ class OMFS_OT_add_pin_arm(ClickOperator, bpy.types.Operator):
 
     def clicked(self, context, point, normal):
         warning = set_arm(context.scene, self.queue.pop(0), self.target, point, normal)
+        warning = "; ".join(w for w in (warning, build_braces(context.scene)) if w) or None
         if warning:
             self.report({'WARNING'}, warning)
         return not self.queue
@@ -982,11 +1055,37 @@ class OMFS_OT_remove_pin(bpy.types.Operator):
         site = bpy.data.objects.get(self.site_name)
         if is_site(site):
             remove_site(site)
+            build_braces(context.scene)               # its neighbours are tied to each other instead
+        return {'FINISHED'}
+
+
+class OMFS_OT_pin_braces(bpy.types.Operator):
+    """Relier chaque bras à son voisin par un tube de renfort (de gauche à droite), uni à la chape: les bras se
+    renforcent les uns les autres. Refait avec les bras; réglages (position, Ø) dans Tubes et pins"""
+    bl_idname = "omfs.pin_braces"
+    bl_label = "Relier les bras (renforts)"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    remove: bpy.props.BoolProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        scene = context.scene
+        if not self.remove and len(brace_pairs(scene)) < 1:
+            self.report({'ERROR'}, "Il faut au moins deux bras depuis la chape")
+            return {'CANCELLED'}
+        scene.omfs_pins["braces"] = not self.remove       # (no update: built once just below)
+        warning = build_braces(scene)
+        if self.remove:
+            self.report({'INFO'}, "Renforts retirés")
+        elif warning:
+            self.report({'WARNING'}, warning)
+        else:
+            self.report({'INFO'}, f"{len(brace_pairs(scene))} renfort(s) entre les bras")
         return {'FINISHED'}
 
 
 classes = (OMFS_PinSite, OMFS_PinSettings, OMFS_OT_add_pin_female, OMFS_OT_add_pin_arm, OMFS_OT_add_bone_rest,
-           OMFS_OT_remove_bone_rest, OMFS_OT_add_model_pin, OMFS_OT_remove_pin)
+           OMFS_OT_remove_bone_rest, OMFS_OT_add_model_pin, OMFS_OT_remove_pin, OMFS_OT_pin_braces)
 
 
 def register():

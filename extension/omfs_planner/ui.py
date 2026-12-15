@@ -1356,6 +1356,13 @@ def draw_pins_settings(layout, context):
     for name in ("wall", "floor", "embed", "arm_diameter"):
         col.prop(p, name)
     col = layout.column(align=True)
+    row = col.row(align=True)
+    row.label(text="Renforts entre les bras")
+    if p.braces:
+        row.operator("omfs.pin_braces", text="", icon='X').remove = True
+    for name in ("brace_at", "brace_diameter"):
+        col.prop(p, name)
+    col = layout.column(align=True)
     col.label(text="Appui osseux (largeur = Ø du bras)")
     for name in ("rest_thickness", "rest_gap"):
         col.prop(p, name)

@@ -74,6 +74,9 @@ PIN_ARM_DIAMETER = 4.0          # mm: the tube from the cap to the pin's back
 BONE_REST_THICKNESS = 4.0       # mm, bone rest (appui osseux): block length along the arm (its width = the arm's Ø)
 BONE_REST_GAP = 0.0             # mm left between the bone rest and the bone (0 = exact contact), TO TEST (print)
 BONE_REST_CUT_MARGIN = 1.0      # mm: the rest's whole footprint stays this far above the osteotomy plane (saw kerf)
+PIN_BRACE_DIAMETER = 4.0        # mm: the brace tying two neighbouring arms together (surgeon 2026-12-14), TO TEST (print)
+PIN_BRACE_AT = 0.5              # where the brace meets each arm: 0 = at the cap, 1 = at the pin's back
+PIN_BRACE_BONE_CLEARANCE = 0.5  # mm: a brace closer than this to the bone is reported (it would rest on or cut into it)
 BONE_REST_GRID = 0.25           # mm between the rays that fit the rest's foot to the bone surface
 
 # Occlusion seating (virtual, lower arch onto the fixed upper arch)
