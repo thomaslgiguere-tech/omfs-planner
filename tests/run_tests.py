@@ -3930,6 +3930,24 @@ def test_case_refresh_reads_the_scene():
     case.status, case.lm_status, case.lm_result = 'NONE', 'NONE', ""
 
 
+
+def test_point_pairs_any_numbers():
+    """Point pairs are listed whatever their numbers (surgeon, 2026-12-14: pairs 4 to 7 never showed because the
+    list counted from 1); a point left without its partner is reported, not counted."""
+    scan = box_object("Pairs scan", 'SCAN', (0, 0, 0), (10, 10, 10))
+    plan = bpy.context.scene
+    for number in (4, 5, 7):
+        registration.add_point(plan, scan, f"REG_S{number}", f"Scan pt {number}", Vector((number, 0, 0)), parent=scan)
+        registration.add_point(plan, scan, f"REG_T{number}", f"CBCT pt {number}", Vector((number, 1, 0)))
+    registration.add_point(plan, scan, "REG_S3", "Scan pt 3", Vector((3, 0, 0)), parent=scan)
+    pairs = registration.point_pairs(plan, scan)
+    assert [p[0].omfs.landmark for p in pairs] == ["REG_S4", "REG_S5", "REG_S7"], pairs
+    assert registration.lone_points(plan, scan) == [3]
+    assert registration.next_pair_number(plan, scan) == 8
+    for obj in registration.registration_points(plan, scan) + [scan]:
+        bpy.data.objects.remove(obj)
+
+
 SKIPPED = set()
 
 failures = 0

@@ -140,15 +140,25 @@ def registration_collection(scene):
     return coll
 
 
-def point_pairs(scene, scan):
-    """[(scan point Empty, CBCT point Empty)], in order. Scan points are children of the scan."""
+def _point_numbers(scene, scan):
     points = {o.omfs.landmark: o for o in registration_points(scene, scan)}
-    pairs, i = [], 1
-    while f"REG_S{i}" in points or f"REG_T{i}" in points:
-        if f"REG_S{i}" in points and f"REG_T{i}" in points:
-            pairs.append((points[f"REG_S{i}"], points[f"REG_T{i}"]))
-        i += 1
-    return pairs
+    numbers = sorted({int(key[5:]) for key in points if key[5:].isdigit()})
+    return points, numbers
+
+
+def point_pairs(scene, scan):
+    """[(scan point Empty, CBCT point Empty)], in order of their numbers, whatever they are (pairs can start at 3
+    or skip numbers after deletions: counting from 1 hid them all, 2026-12-14). Scan points are children of the
+    scan."""
+    points, numbers = _point_numbers(scene, scan)
+    return [(points[f"REG_S{i}"], points[f"REG_T{i}"]) for i in numbers
+            if f"REG_S{i}" in points and f"REG_T{i}" in points]
+
+
+def lone_points(scene, scan):
+    """Numbers of points left without their partner (a pair interrupted between its two clicks)."""
+    points, numbers = _point_numbers(scene, scan)
+    return [i for i in numbers if (f"REG_S{i}" in points) != (f"REG_T{i}" in points)]
 
 
 def registration_points(scene, scan):

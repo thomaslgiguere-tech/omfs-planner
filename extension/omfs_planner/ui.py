@@ -423,6 +423,12 @@ class OMFS_PT_registration(bpy.types.Panel):
             row.label(text=f"Pair {number}", icon='CHECKMARK')
             op = row.operator("omfs.delete_point_pair", text="", icon='X')
             op.scan_name, op.number = name, number
+        for number in registration.lone_points(context.scene, scan):
+            row = col.row(align=True)
+            row.alert = True
+            row.label(text=f"Point {number} sans son partenaire", icon='ERROR')
+            op = row.operator("omfs.delete_point_pair", text="", icon='X')
+            op.scan_name, op.number = name, number
         col.operator("omfs.add_point_pair", icon='ADD').scan_name = name
         row = box.row()
         row.enabled = len(pairs) >= 3
