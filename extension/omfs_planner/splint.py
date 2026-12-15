@@ -303,11 +303,15 @@ def resample(line, step):
     return np.stack([np.interp(at, s, line[:, i]) for i in range(2)], axis=1)
 
 
-def centre_on_crowns(line, flat, tips, step, rounds=3):
+def centre_on_crowns(line, flat, tips, step, rounds=3, must_reach=None):
     """2D centre line moved, station by station, to the middle of the crowns across it (seen from above),
     smoothed, then cut or carried along its end tangents. Each end stops flush with the last tooth of the
     shorter arch on that side (`tips`: per arch, its crown points near the bite): never past a tooth, so no
-    flange over the gingiva behind the other arch's last molar (surgeon, 2026-11-13: shorter is fine)."""
+    flange over the gingiva behind the other arch's last molar (surgeon, 2026-11-13: shorter is fine).
+    `must_reach`: the coverage points (2D). Each end goes at least SPLINT_POINT_END past the most distal one of its
+    side, never past the crowns: the bite near the molars can sit millimetres above or below the bite in front
+    (curve of Spee, tilted plane, teeth apart on the CBCT), and the band around one mean bite height then kept
+    the front teeth only: a splint ending at the canines (surgeon, 2026-12-14)."""
     line = resample(line, step)
     for _ in range(rounds):
         tangents = np.gradient(line, axis=0)
@@ -344,6 +348,14 @@ def centre_on_crowns(line, flat, tips, step, rounds=3):
         starts.append(where.min())
         stops.append(where.max())
     start, stop = max(starts) - params.SPLINT_END_MARGIN, min(stops) + params.SPLINT_END_MARGIN
+
+    def along(points):
+        near = np.argmin((points ** 2).sum(1)[:, None] - 2 * points @ longer.T + sq[None, :], axis=1)
+        return arc[near] + np.einsum('ij,ij->i', points - longer[near], tangents[near])
+    if must_reach is not None and len(must_reach):
+        crowns, wanted = along(flat), along(np.asarray(must_reach, float))
+        start = max(min(start, wanted.min() - params.SPLINT_POINT_END), crowns.min())
+        stop = min(max(stop, wanted.max() + params.SPLINT_POINT_END), crowns.max())
     at = np.linspace(start, stop, max(3, int(round((stop - start) / step)) + 1))
     line = np.stack([np.interp(at, arc, longer[:, i]) for i in range(2)], axis=1)
     return resample(line, step)
@@ -405,7 +417,8 @@ def auto_centreline(scene, step):
     near_bite = np.abs(crowns @ up - (hi + lo) / 2) < params.SPLINT_END_BAND   # crowns at the occlusal level
     tips = [flat[near_bite & side] for side in (from_upper, ~from_upper)]   # per arch
     tips = [t for t in tips if len(t) > 10] or [flat]
-    line2 = centre_on_crowns(line2, flat, tips, step)
+    reach = np.concatenate((top_at, bottom_at))
+    line2 = centre_on_crowns(line2, flat, tips, step, must_reach=np.stack((reach @ u, reach @ v), 1))
     line = np.outer(line2[:, 0], u) + np.outer(line2[:, 1], v)          # on the plane through the origin
     s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))))
     length = s[-1]

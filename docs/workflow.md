@@ -846,6 +846,11 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
      court"): each end stops flush with the last tooth of the shorter arch on that side, its crown
      points within 1.0 mm of the bite (wider bands took the tuberosity / retromolar gingiva: a flange
      past the last upper molar). It may trim a little of that molar's distal surface.
+     The coverage points also set the length (surgeon, 2026-12-14): each end goes at least 4 mm past the most
+     distal coverage point of its side (to that tooth's distal surface), never past the crowns. Needed when the
+     bite at the molars sits above or below the bite in front (curve of Spee, tilted plane, teeth apart on the
+     CBCT): the 1.0 mm band around one mean bite height then kept only the front teeth, and a final splint
+     ended at the canines (37 mm; 104 mm with this rule, same case).
      Buccal / lingual: the crowns' envelope plus 0.9 mm buccal / 3.7 mm lingual (surgeon's defaults,
      2026-11-13; more buccal for a segmental splint, later), a running maximum then smoothing over 9 mm
      ("Rondeur du contour"): round like the companies', never inside the clearances. Rounded rim 0.4 mm

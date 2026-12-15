@@ -134,6 +134,7 @@ SPLINT_ARCH_SMOOTH = 12.0       # deg: and smoothed over this angle
 SPLINT_CLEARANCE = 0.10         # mm between the imprint and the teeth, in every direction (walls too)
 SPLINT_END_BAND = 1.0           # mm: the splint ends at the last crown point this close to the bite (not the gingiva behind the molars)
 SPLINT_END_MARGIN = 0.0         # mm the splint's end goes past the last tooth of the shorter arch (flush)
+SPLINT_POINT_END = 4.0          # mm the splint reaches past the most distal coverage point of each side (to that tooth's distal surface; surgeon 2026-12-14)
 SPLINT_RIM_MIN = 0.1            # mm kept on the outline where the teeth meet: a contact hole never cuts the wall (closed mesh)
 SPLINT_EDGE_ROUND = 1.0         # mm radius of the cap's rounded rim (top and bottom edges of the outline); 0 = sharp
 SPLINT_SPLINT_EDGE_ROUND = 0.4  # mm, the splint's rounded rim (surgeon 2026-11-13)

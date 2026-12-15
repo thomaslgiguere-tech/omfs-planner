@@ -2463,6 +2463,26 @@ def test_splint_blank():
     bpy.ops.omfs.arch_curve_clear()
 
 
+
+def test_splint_reaches_the_last_coverage_points():
+    """The splint's ends go to the most distal coverage points (plus SPLINT_POINT_END), even where the crowns
+    near the mean bite height are only the front teeth (surgeon, 2026-12-14: bite higher at the molars, a
+    splint ending at the canines); never past the crowns."""
+    angles = np.linspace(0, np.pi, 400)
+    arch = np.stack((45 * np.cos(angles), 45 * np.sin(angles)), 1)     # crowns: a half circle, 141 mm
+    front = arch[(angles > np.radians(60)) & (angles < np.radians(120))]  # near the mean bite: the front only
+    reach = np.stack((45 * np.cos(np.radians([20, 160])), 45 * np.sin(np.radians([20, 160]))), 1)
+    line = splint.centre_on_crowns(arch.copy(), arch, [front, front], 1.0)
+    short = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
+    line = splint.centre_on_crowns(arch.copy(), arch, [front, front], 1.0, must_reach=reach)
+    long = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
+    expected = 45 * np.radians(140) + 2 * params.SPLINT_POINT_END
+    assert short < 55 and abs(long - expected) < 3, (short, long, expected)
+    far = np.stack((45 * np.cos(np.radians([1, 179])), 45 * np.sin(np.radians([1, 179]))), 1)
+    line = splint.centre_on_crowns(arch.copy(), arch, [front, front], 1.0, must_reach=far)
+    assert np.linalg.norm(np.diff(line, axis=0), axis=1).sum() < 45 * np.pi + 1, "never past the crowns"
+
+
 def test_splint_imprint():
     scene = bpy.context.scene
     reference_frame.build(scene, FRAME_POINTS)       # up = world Z
