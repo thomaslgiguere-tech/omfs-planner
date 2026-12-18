@@ -851,6 +851,35 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
   7. Later: autorotation about the condylar hinge axis (posterior-superior points of both condyles), opening /
      closing the vertical dimension, for maxilla-first / mandible-first surgery and the intermediate splint.
 
+## Next: "Snapper la mandibule sur le maxillaire en fonction de l'occlusion" (surgeon, 2026-12-17, to design)
+
+Goal: once the Le Fort I has moved, one button places the mandible (BSSO distal segment + lower teeth / lower
+impression) onto the maxilla in the planned occlusion, the proximal segments (ramus + condyle) staying put, and
+lets the mandible rotate about the condyles. It builds on what exists, nothing is redone:
+- Occlusion relation: the seating (occlusion.py / occlusion_seating.py: arches, springs, magnet, overlap map,
+  pre-op ghost) already finds the upper / lower relation on the impressions; the final splint (splint.py) already
+  sits between the two arches in that relation. Surgeon's idea: an object that is the **medium between upper and
+  lower**, like the surgical splint in the operating room, carries the occlusion; how exactly is still open (see
+  questions).
+- Condylar rotation point: the AI hinge-axis landmarks HA_R / HA_L (between the condylar poles, landmarks.py)
+  give the axis; clicked on the slices if the AI is off. Used for the mandible's rotation (autorotation, already
+  noted above: opening / closing the vertical dimension) and to check where the condyles go.
+- Pieces already there: the BSSO split into distal and proximal segments (ortho_osteotomy.py), the Le Fort
+  movement and its followers (ortho_movement.py, movement.py), live cephalometry (cephalometry.py).
+- Steps planned, in order:
+  1. A rotation about the condylar hinge axis for the mandible (distal segment, its teeth and impression), in
+     degrees, with the incisor opening shown; the proximal segments follow it only in this pure rotation.
+  2. The occlusion record: the upper / lower relation saved from the seating (or carried by the medium object),
+     kept relative to the upper teeth so it follows the Le Fort.
+  3. The button: the mandible distal segment and the lower teeth go to where their teeth meet the upper teeth in
+     that relation, wherever the Le Fort now is; recomputed when the Le Fort moves (as in "placement by the teeth"
+     above), never a stored matrix.
+  4. Checks after the snap: gap / overlap between distal and proximal segments at each BSSO, condyle displacement,
+     cephalometry (SNB, ANB) and the intermediate splint (one jaw back at pre-op, autorotation).
+- Open questions for the surgeon: what the medium object is (the final splint itself, a lighter "occlusion
+  record" between the impressions, or the seated impressions as they are); whether the mandible may also be
+  adjusted by hand after the snap; which order (maxilla-first or mandible-first) by default.
+
 ## Object creator: Splint / Chape
 
 - Goal: a thin occlusal splint (intermediate or final) between the two arch scans in their planned
