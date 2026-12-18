@@ -586,7 +586,7 @@ class OMFS_OT_guide_follow(bpy.types.Operator):
     def execute(self, context):
         segment, guide = active_segment(context.scene), cutting_guide(context)
         if segment is None or guide is None:
-            self.report({'ERROR'}, "Il faut un segment et un guide (Confection de guide)")
+            self.report({'ERROR'}, "Il faut un segment et l'objet à modifier (Mode création)")
             return {'CANCELLED'}
         guide_follows(context.scene, segment, guide)
         self.report({'INFO'}, f"{guide.name} déplacé comme {segment.name}")

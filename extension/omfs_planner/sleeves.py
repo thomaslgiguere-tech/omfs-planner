@@ -226,9 +226,11 @@ def mega_boolean(context):
     """Apply the guide's stack and then the cap's. Returns (report, None) or (None, error)."""
     guide = guide_workshop.target_guide(context)
     if guide is None:
-        return None, "Pas encore de guide de coupe"
+        return None, "Choisissez l'objet à modifier en haut de Mode création"
     cap = context.scene.omfs_pins.cap
     cap = cap if cap is not None and cap.name in context.scene.objects else None
+    if cap == guide:                     # the cap itself chosen as the object to modify: its stack, once
+        cap = None
     if context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     guide.hide_set(False)
@@ -264,7 +266,7 @@ class SleeveOperator:
     def invoke(self, context, event):
         self.guide = guide_workshop.target_guide(context)
         if self.guide is None:
-            self.report({'ERROR'}, "Pas encore de guide de coupe")
+            self.report({'ERROR'}, "Choisissez l'objet à modifier en haut de Mode création")
             return {'CANCELLED'}
         if not screws.screws(context.scene):
             self.report({'ERROR'}, "Placez d'abord les vis finales (Positionnement de vis bicorticale)")
@@ -386,7 +388,7 @@ class OMFS_OT_add_fixation_hole(pins.ClickOperator, bpy.types.Operator):
     def invoke(self, context, event):
         guide = guide_workshop.target_guide(context)
         if guide is None:
-            self.report({'ERROR'}, "Pas encore de guide de coupe")
+            self.report({'ERROR'}, "Choisissez l'objet à modifier en haut de Mode création")
             return {'CANCELLED'}
         guide.hide_set(False)
         self.count = 0
@@ -416,7 +418,7 @@ class OMFS_OT_add_irrigation_hole(bpy.types.Operator):
     def invoke(self, context, event):
         self.guide = guide_workshop.target_guide(context)
         if self.guide is None:
-            self.report({'ERROR'}, "Pas encore de guide de coupe")
+            self.report({'ERROR'}, "Choisissez l'objet à modifier en haut de Mode création")
             return {'CANCELLED'}
         self.area = context.area if context.area and context.area.type == 'VIEW_3D' else next(
             (a for a in context.screen.areas if a.type == 'VIEW_3D'), None)

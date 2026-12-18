@@ -1316,7 +1316,7 @@ def draw_bite_check(layout, context):
 
 
 class OMFS_PT_guide(bpy.types.Panel):
-    bl_label = "Confection de guide"
+    bl_label = "Mode création"
     bl_idname = "OMFS_PT_guide"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -1330,13 +1330,15 @@ class OMFS_PT_guide(bpy.types.Panel):
                                    "explication, son raccourci et l'équivalent Meshmixer.")
         box = layout.box()
         guide = guide_workshop.target_guide(context)
-        box.label(text="Guide à modifier", icon='MOD_BUILD')
-        if guide is None:
-            box.label(text="Pas encore de guide: extrayez une zone (section 1)")
-        else:
-            box.prop(props, "guide", text="", icon='MESH_DATA')
-            if props.guide is None:
-                box.label(text=f"Par défaut: {guide.name}")
+        box.label(text="Objet à modifier", icon='MOD_BUILD')
+        box.prop(props, "guide", text="", icon='MESH_DATA')
+        if props.guide is None:
+            box.label(text=f"Par défaut: {guide.name}" if guide else "Sélectionnez un objet, ou choisissez-le ici")
+        if guide_workshop.is_protected(context.active_object):
+            col = box.column()
+            draw_text(col, context, f"{context.active_object.name} vient du CBCT: il n'est jamais modifié. "
+                                    "Les outils peuvent en modifier une copie.")
+            col.operator("omfs.workshop_copy", icon='DUPLICATE')
         obj = context.active_object
         layout.label(text=f"Actif: {obj.name if obj else '-'}   Mode: {context.mode.replace('_', ' ').title()}")
         if context.mode != 'OBJECT':

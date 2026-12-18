@@ -4029,6 +4029,39 @@ def test_point_pairs_any_numbers():
         bpy.data.objects.remove(obj)
 
 
+
+def test_creation_mode_any_object():
+    """"Mode création" (surgeon, 2026-12-17): the tools modify any object, whatever its role (an unnamed
+    imported object here), the active one by default; CBCT anatomy is never modified: refused with a pointer to
+    "Copie modifiable", whose free copy the tools then modify."""
+    scene = bpy.context.scene
+    guide_workshop.props(bpy.context).guide = None
+    thing = box_object("Objet importé", 'OTHER', (200, 0, 0), (10, 10, 10))
+    bone = box_object("Os test", 'BONE', (230, 0, 0), (10, 10, 10))
+    locking.set_locked(bone, True)
+    for obj in scene.objects:
+        obj.select_set(False)
+    bpy.context.view_layer.objects.active = thing
+    assert guide_workshop.target_guide(bpy.context) == thing, "the active object, whatever its role"
+    assert guide_workshop.TOOLS['ADD_THICKNESS'].run(bpy.context) is None
+    assert any(m.type == 'SOLIDIFY' for m in thing.modifiers)
+    assert guide_workshop.is_guide(thing) and not guide_workshop.is_guide(bone)
+    bpy.context.view_layer.objects.active = bone
+    guides = [o for o in scene.objects if o.omfs.role == 'GUIDE']
+    if not guides:                                   # nothing else to fall back on: the bone is refused
+        error = guide_workshop.TOOLS['ADD_THICKNESS'].run(bpy.context)
+        assert error and "Copie modifiable" in error, error
+    assert not bone.modifiers, "the CBCT bone is never modified"
+    assert bpy.ops.omfs.workshop_copy() == {'FINISHED'}
+    copy = bpy.context.active_object
+    assert copy != bone and copy.omfs.role == 'OTHER' and not locking.is_locked(copy)
+    assert guide_workshop.target_guide(bpy.context) == copy and copy.data != bone.data
+    assert guide_workshop.TOOLS['ADD_THICKNESS'].run(bpy.context) is None and copy.modifiers and not bone.modifiers
+    guide_workshop.props(bpy.context).guide = None
+    for obj in (thing, bone, copy):
+        bpy.data.objects.remove(obj)
+
+
 SKIPPED = set()
 
 failures = 0

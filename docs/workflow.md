@@ -352,7 +352,12 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
 - User selects (paints) the bone surface to be covered.
 - Add-on creates a closed 3D object from it: offset x mm from the surface (clearance gap), then thickened, with smooth boundaries.
 - Offset and thickness are adjustable. Default clearance offset: 0.10 mm.
-- Painting the zones (Confection de guide, section 1, surgeon's choice 2026-10-31): Face Sets, not the
+- "Mode création" (formerly "Confection de guide"; surgeon, 2026-12-17): every tool of the panel (zones, mask,
+  Edit Mode, thickness, screws and sleeves, cut edge, tubes and pins, Mega Boolean) works on **any object**, not
+  only one whose role is Guide: the object chosen at the top ("Objet à modifier"), else the active one. Zones can
+  be painted on any surface (always on a copy). CBCT anatomy (bone, teeth, nerve, skin, airway, segment) is never
+  modified: with one of them active, "Copie modifiable" makes a free copy that the tools modify instead.
+- Painting the zones (Mode création, section 1, surgeon's choice 2026-10-31): Face Sets, not the
   mask. Several zones at once (guide contact, cut window, sleeves, areas to avoid), sharp borders,
   kept with the working copy; pick a zone by clicking it, grow / shrink / isolate it, then extract it
   as a shell. The mask stays as an option (1b) to smooth a zone's border before extracting.

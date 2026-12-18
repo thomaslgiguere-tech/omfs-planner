@@ -989,7 +989,7 @@ class OMFS_OT_add_pin_female(SlideOperator, bpy.types.Operator):
         from . import guide_workshop
         self.part = guide_workshop.target_guide(context)
         if self.part is None:
-            return "Pas encore de guide de coupe"
+            return "Choisissez l'objet à modifier en haut de Mode création"
         self.plane = osteotomy_plane(context.scene, self.part)
         if self.plane is None:
             return "Il faut le plan d'ostéotomie (panneau Osteotomy)"

@@ -1,4 +1,5 @@
-"""Guide design workshop ("Confection de guide"): Blender's native tools, one click away.
+"""Creation mode ("Mode création", formerly "Confection de guide"): Blender's native tools, one click away, on
+any object (surgeon, 2026-12-17: no longer only an object whose role is Guide).
 
 A learning bench, not an automatic guide builder: each button runs a native Blender tool
 (sculpt face sets and mask, Edit Mode selection, modifiers, Boolean...) and its tooltip explains what it does,
@@ -186,17 +187,49 @@ def show_source(context):
         source.hide_set(False)
 
 
+# CBCT-derived meshes are never modified (CLAUDE.md): the tools work on a copy of them ("Copie modifiable").
+PROTECTED_ROLES = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY', 'SEGMENT'}
+
+
 def is_guide(obj):
-    return obj is not None and obj.type == 'MESH' and obj.omfs.role == 'GUIDE'
+    """An object the creation tools may modify: any mesh except the CBCT anatomy, the helpers drawn in the
+    view and the painting copy (whatever its role: guide, cap, scan copy, an imported or unnamed object...)."""
+    from . import roles
+    return (obj is not None and obj.type == 'MESH' and obj.omfs.role not in PROTECTED_ROLES
+            and obj.omfs.role not in roles.NOT_SURFACES and not obj.get("omfs_copy_of"))
+
+
+def is_protected(obj):
+    return obj is not None and obj.type == 'MESH' and obj.omfs.role in PROTECTED_ROLES
 
 
 def target_guide(context):
-    """The guide chosen at the top of the panel, else the last one extracted (None if none)."""
+    """The object to modify: the one chosen at the top of the panel, else the active object if it may be
+    modified, else the last guide extracted (None if none)."""
     chosen = props(context).guide
     if is_guide(chosen) and chosen.name in context.scene.objects:
         return chosen
-    guides = [o for o in context.scene.objects if is_guide(o)]
+    active = context.active_object
+    if is_guide(active) and active.name in context.scene.objects:
+        return active
+    guides = [o for o in context.scene.objects if is_guide(o) and o.omfs.role == 'GUIDE']
     return guides[-1] if guides else None
+
+
+def editable_copy(context, source):
+    """A free copy of a protected mesh (bone, teeth...), unlocked, beside it: what the tools then modify."""
+    if context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    copy = bpy.data.objects.new(f"{source.name} (copie)", source.data.copy())
+    copy.data.name = copy.name
+    workshop_collection(context.scene).objects.link(copy)
+    copy.matrix_world = source.matrix_world
+    copy.omfs.role = 'OTHER'
+    copy.color = source.color
+    locking.set_locked(copy, False)
+    props(context).guide = copy
+    make_active(context, copy)
+    return copy
 
 
 def editable_active(context):
@@ -204,15 +237,20 @@ def editable_active(context):
     a cylinder...), else the guide. The painting copy is only for painting zones, and anatomy is
     locked: with either active, the tools go to the guide instead."""
     obj = context.active_object
-    if (obj is not None and obj.type == 'MESH' and not locking.is_locked(obj)
+    if (obj is not None and is_guide(obj) and not locking.is_locked(obj)
             and obj != current_copy(context)):
         return obj, None
     guide = target_guide(context)
     if guide is None:
-        return None, "Pas encore de guide: extrayez une zone (section 1)"
+        if is_protected(obj):
+            return None, f"{obj.name} vient du CBCT et n'est jamais modifié: « Copie modifiable » en haut du panneau"
+        return None, NO_TARGET
     guide.hide_set(False)
     make_active(context, guide)
     return guide, None
+
+
+NO_TARGET = "Choisissez l'objet à modifier en haut de Mode création (ou extrayez une zone, section 1)"
 
 
 def need_mode(context, mode):
@@ -1351,16 +1389,21 @@ def _on_guide(context):
 
 
 def _is_source(_props, obj):
-    return obj.type == 'MESH' and obj.omfs.role in {'BONE', 'SEGMENT', 'TEETH', 'SCAN'}
+    """Any surface can be painted: the zones go on a copy of it, never on the object itself."""
+    from . import roles
+    return obj.type == 'MESH' and obj.omfs.role not in roles.NOT_SURFACES and not obj.get("omfs_copy_of")
 
 
 class OMFS_GuideProperties(bpy.types.PropertyGroup):
     source: bpy.props.PointerProperty(name="Peindre sur", type=bpy.types.Object, poll=_is_source,
-                                      description="Os, segment ou dents sur lequel le guide s'appuie (par "
-                                                  "défaut l'os): on y peint les zones, l'os CBCT n'est jamais modifié")
-    guide: bpy.props.PointerProperty(name="Guide", type=bpy.types.Object, poll=lambda _p, o: is_guide(o),
+                                      description="La surface sur laquelle peindre les zones (os, dents, "
+                                                  "empreinte, n'importe quel objet): on peint sur une copie, "
+                                                  "l'objet lui-même n'est jamais modifié")
+    guide: bpy.props.PointerProperty(name="Objet à modifier", type=bpy.types.Object, poll=lambda _p, o: is_guide(o),
                                      update=lambda self, context: _on_guide(context),
-                                     description="Guide que les outils modifient (le dernier extrait, par défaut)")
+                                     description="N'importe quel objet (guide, chape, objet importé ou sans rôle...): "
+                                                 "vide = l'objet actif. L'anatomie du CBCT n'est jamais modifiée: "
+                                                 "« Copie modifiable »")
     work_copy: bpy.props.PointerProperty(name="Surface peinte", type=bpy.types.Object)
     zone: bpy.props.IntProperty(name="Zone", min=0, description="Face set chosen by clic (0 = the last painted)")
     sharp_angle: bpy.props.FloatProperty(
@@ -1563,7 +1606,24 @@ class OMFS_OT_guide_tool(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (OMFS_GuideProperties, OMFS_OT_select_linked_flat, OMFS_OT_densify, OMFS_OT_pick_zone, OMFS_OT_mask_zone_click,
+class OMFS_OT_workshop_copy(bpy.types.Operator):
+    """Faire une copie libre de l'objet actif du CBCT (os, dents, segment...), que les outils de Mode création
+    modifient: le maillage du CBCT, lui, n'est jamais modifié"""
+    bl_idname = "omfs.workshop_copy"
+    bl_label = "Copie modifiable"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return is_protected(context.active_object)
+
+    def execute(self, context):
+        copy = editable_copy(context, context.active_object)
+        self.report({'INFO'}, f"{copy.name}: les outils de Mode création modifient cette copie")
+        return {'FINISHED'}
+
+
+classes = (OMFS_GuideProperties, OMFS_OT_workshop_copy, OMFS_OT_select_linked_flat, OMFS_OT_densify, OMFS_OT_pick_zone, OMFS_OT_mask_zone_click,
            OMFS_OT_guide_tool)
 
 
@@ -1577,3 +1637,4 @@ def unregister():
     del bpy.types.Scene.omfs_guide
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
+
