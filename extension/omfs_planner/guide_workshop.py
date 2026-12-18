@@ -192,15 +192,18 @@ PROTECTED_ROLES = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY', 'SEGMENT'}
 
 
 def is_guide(obj):
-    """An object the creation tools may modify: any mesh except the CBCT anatomy, the helpers drawn in the
-    view and the painting copy (whatever its role: guide, cap, scan copy, an imported or unnamed object...)."""
+    """An object the creation tools may modify: any mesh except locked CBCT anatomy, the helpers drawn in the
+    view and the painting copy (whatever its role: guide, cap, an imported or unnamed object...). CBCT anatomy the
+    surgeon unlocked (padlock open) may be modified too (surgeon, 2026-12-17)."""
     from . import roles
-    return (obj is not None and obj.type == 'MESH' and obj.omfs.role not in PROTECTED_ROLES
+    return (obj is not None and obj.type == 'MESH' and not is_protected(obj)
             and obj.omfs.role not in roles.NOT_SURFACES and not obj.get("omfs_copy_of"))
 
 
 def is_protected(obj):
-    return obj is not None and obj.type == 'MESH' and obj.omfs.role in PROTECTED_ROLES
+    """Locked CBCT anatomy: never modified (a free copy instead, "Copie modifiable")."""
+    return (obj is not None and obj.type == 'MESH' and obj.omfs.role in PROTECTED_ROLES
+            and locking.is_locked(obj))
 
 
 def target_guide(context):
@@ -243,7 +246,8 @@ def editable_active(context):
     guide = target_guide(context)
     if guide is None:
         if is_protected(obj):
-            return None, f"{obj.name} vient du CBCT et n'est jamais modifié: « Copie modifiable » en haut du panneau"
+            return None, (f"{obj.name} (CBCT) est verrouillé: ouvrez son cadenas pour le modifier, ou « Copie "
+                          "modifiable » en haut du panneau")
         return None, NO_TARGET
     guide.hide_set(False)
     make_active(context, guide)
@@ -1412,7 +1416,7 @@ class OMFS_GuideProperties(bpy.types.PropertyGroup):
         description="Découper en zones: deux faces voisines qui font plus que cet angle sont dans des "
                     "zones différentes (petit angle = plus de zones, bords plus fins).\n" + SCULPT_KEYS)
     cutter: bpy.props.PointerProperty(name="Avec", type=bpy.types.Object,
-                                      poll=lambda _p, o: o.type == 'MESH' and not locking.is_locked(o),
+                                      poll=lambda _p, o: o.type == 'MESH',
                                       description="Objet outil du Boolean (ex. un cylindre)")
 
 

@@ -199,6 +199,11 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
 
 ## Step 4. Define the osteotomy
 
+- Bone to cut (surgeon, 2026-12-17): the native mandible (default: the bone the pogonion is on) **or**, by choice,
+  the distal segment of a BSSO already cut (ortho_osteotomy.py). "Apply Cut" makes only the chin segment; no
+  "proximal" copy any more (it was never used): the bone cut stays intact and visible, and is the bone the other
+  tools click (screw exits on the lingual cortex, bone rests).
+
 - Version 1 target: standard horizontal sliding genioplasty, one planar cut.
 - Osteotomy types to support later (each = one or more cutting planes):
   - Standard horizontal sliding: one plane below the mental foramina and canine roots.
@@ -355,8 +360,10 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
 - "Mode création" (formerly "Confection de guide"; surgeon, 2026-12-17): every tool of the panel (zones, mask,
   Edit Mode, thickness, screws and sleeves, cut edge, tubes and pins, Mega Boolean) works on **any object**, not
   only one whose role is Guide: the object chosen at the top ("Objet à modifier"), else the active one. Zones can
-  be painted on any surface (always on a copy). CBCT anatomy (bone, teeth, nerve, skin, airway, segment) is never
-  modified: with one of them active, "Copie modifiable" makes a free copy that the tools modify instead.
+  be painted on any surface (always on a copy). Locked CBCT anatomy (bone, teeth, nerve, skin, airway, segment)
+  is protected: "Copie modifiable" makes a free copy; once the surgeon opens its padlock, the tools modify the
+  object itself (2026-12-17: e.g. the "Seuil HU" solid, alone in the scene). Every object picker of the add-on
+  offers any surface of the plan, whatever its role (only the helpers drawn in the view are left out).
 - Painting the zones (Mode création, section 1, surgeon's choice 2026-10-31): Face Sets, not the
   mask. Several zones at once (guide contact, cut window, sleeves, areas to avoid), sharp borders,
   kept with the working copy; pick a zone by clicking it, grow / shrink / isolate it, then extract it

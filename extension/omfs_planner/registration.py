@@ -24,7 +24,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from . import landmarks, locking, params
+from . import landmarks, locking, params, roles
 
 COLLECTION = "Registration"
 CROWNS_GROUP = "Crowns"
@@ -329,8 +329,7 @@ ANATOMY_SOURCES = ("", "Segmentation")   # imported anatomy: plain imports, and 
 def _is_role(role):
     """Anatomy of that role in the current scene: imported, or imported from the Segmentation workspace; not the
     workspace's own working surfaces (another scene: nothing to click there) nor generated objects."""
-    return lambda _props, obj: (obj.type == 'MESH' and obj.omfs.role == role and obj.omfs.made_by in ANATOMY_SOURCES
-                                and obj.name in bpy.context.scene.objects)
+    return roles.poll_pickable          # any surface (surgeon, 2026-12-17): the role no longer filters the list
 
 
 class OMFS_RegistrationProperties(bpy.types.PropertyGroup):

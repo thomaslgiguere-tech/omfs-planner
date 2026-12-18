@@ -34,7 +34,7 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from . import crown_fusion, landmarks, locking, params, reference_frame, text_labels
+from . import crown_fusion, landmarks, locking, params, reference_frame, roles, text_labels
 
 COLLECTION = "Splint"
 CURVE_NAME = "Arch curve"
@@ -961,10 +961,10 @@ def _on_wire_hole_diameter(props, context):
 class OMFS_SplintProperties(bpy.types.PropertyGroup):
     kind: bpy.props.EnumProperty(name="Type", items=KINDS, default='FINAL', update=_on_blank_param)
     upper: bpy.props.PointerProperty(name="Arcade du haut", type=bpy.types.Object,
-                                     poll=lambda _p, o: is_scan(o), description="Scan de l'arcade du haut, ou ses dents CBCT aux couronnes du scan (par défaut: celle de l'assise de l'occlusion)")
+                                     poll=roles.poll_pickable, description="Scan de l'arcade du haut, ou ses dents CBCT aux couronnes du scan (par défaut: celle de l'assise de l'occlusion)")
     lower: bpy.props.PointerProperty(name="Arcade du bas", type=bpy.types.Object,
-                                     poll=lambda _p, o: is_scan(o), description="Scan de l'arcade du bas, ou ses dents CBCT aux couronnes du scan (par défaut: celle de l'assise de l'occlusion)")
-    cap_arch: bpy.props.PointerProperty(name="Arcade", type=bpy.types.Object, poll=lambda _p, o: is_scan(o),
+                                     poll=roles.poll_pickable, description="Scan de l'arcade du bas, ou ses dents CBCT aux couronnes du scan (par défaut: celle de l'assise de l'occlusion)")
+    cap_arch: bpy.props.PointerProperty(name="Arcade", type=bpy.types.Object, poll=roles.poll_pickable,
                                         description="Scan de l'arcade que la chape recouvre, ou ses dents CBCT aux couronnes du scan")
     buccal_margin: bpy.props.FloatProperty(
         name="Vestibulaire", subtype='DISTANCE', default=params.SPLINT_BUCCAL_MARGIN, min=0.0, soft_max=10.0,

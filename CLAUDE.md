@@ -193,6 +193,9 @@ All meshes are typically STL; OBJ and PLY are also supported. Role names in code
   Exception asked by the surgeon (2026-11-18): "Modifier la géométrie des dents CBCT" gives the CBCT teeth
   object a **new** mesh whose crowns lie on the scan crowns (crown_fusion.py); the CBCT mesh data-block itself
   is kept untouched on the object and can be put back. Roots never move.
+  Exception asked by the surgeon (2026-12-17): a CBCT object whose padlock the surgeon opened may be modified by
+  the Mode création tools (and carry text); locked, it is protected ("Copie modifiable" gives a free copy). Object
+  pickers offer any surface whatever its role (roles.pickable).
 - **Anatomy is never reoriented.** The clinical reference frame is a separate object (Empty) built from
   landmarks; movements are expressed in that frame. Export stays in the original patient coordinates.
 

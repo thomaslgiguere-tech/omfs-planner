@@ -5,8 +5,9 @@ whose local axes are the reference frame's (X left, Y posterior, Z up) with its 
 midpoint of the mental foramina. Its parameters live on the object (obj.omfs_cut), so other
 techniques can later add more cuts of the same kind.
 
-Applying the cut never changes the source bone: the segment and the proximal part are new
-objects made with an exact Boolean, and the source is only hidden. The segment's pre-op pose is
+Applying the cut never changes the source bone (the native mandible, or the distal segment of a BSSO): the
+segment is a new object made with an exact Boolean, the source stays intact and visible (no "proximal" copy any
+more, surgeon 2026-12-17). The segment's pre-op pose is
 stored for the movement (movement.py); re-applying the cut keeps the planned movement.
 """
 
@@ -16,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
 
-from . import landmarks, locking, movement, params, reference_frame, registration
+from . import landmarks, locking, movement, params, reference_frame, registration, roles
 
 COLLECTION = "Osteotomy"
 CUT_NAME = "Osteotomy plane"
@@ -233,7 +234,7 @@ def default_source(scene):
         obj = landmarks.find(scene, lm)
         if obj is not None:
             source = scene.objects.get(obj.omfs.surface)
-            if source is not None and source.omfs.role == 'BONE':
+            if source is not None and roles.pickable(source):     # the mandible, or a BSSO distal segment
                 return source
     return None
 
@@ -319,7 +320,10 @@ def boolean_copy(context, source, cutter, operation, name):
 
 
 def apply_cut(context, cut):
-    """Split the source bone into segment + proximal part. Re-applying replaces the old result."""
+    """Cut the segment out of the source bone (the native mandible, or e.g. the distal segment of a BSSO: the
+    surgeon's choice). Only the segment is made (surgeon, 2026-12-17: the "proximal" copy was never used); the
+    source stays intact and visible, the bone the other tools click (screw exits, bone rests). Re-applying
+    replaces the old segment. Returns the segment."""
     props = cut.omfs_cut
     source = props.source
     previous = None
@@ -339,20 +343,18 @@ def apply_cut(context, cut):
     cutter.matrix_world = cut.matrix_world
 
     segment = boolean_copy(context, source, cutter, 'INTERSECT', f"{source.name} segment")
-    proximal = boolean_copy(context, source, cutter, 'DIFFERENCE', f"{source.name} proximal")
     bpy.data.objects.remove(cutter)
     bpy.data.meshes.remove(cutter_mesh)
 
-    for obj, role in ((segment, 'SEGMENT'), (proximal, 'BONE')):
-        obj.omfs.role = role
-        obj.omfs.made_by = cut.name
-        locking.set_locked(obj, role == 'BONE')
+    segment.omfs.role = 'SEGMENT'
+    segment.omfs.made_by = cut.name
+    locking.set_locked(segment, False)
     movement.init_segment(context.scene, segment, previous)
     set_see_through(source, False)
-    source.hide_set(True)
+    source.hide_set(False)
     set_cut_helpers_hidden(context.scene, True)   # the plan is done: show the result
     props.applied_state = repr(state(props))
-    return segment, proximal
+    return segment
 
 
 # --- Properties and operators ---------------------------------------------------------
@@ -375,8 +377,8 @@ def _on_source_changed(props, context):
 
 
 def _is_bone(_props, obj):
-    return (obj.type == 'MESH' and obj.omfs.role == 'BONE' and obj.omfs.made_by in registration.ANATOMY_SOURCES
-            and obj.name in bpy.context.scene.objects)
+    """Any surface (surgeon, 2026-12-17): the native mandible, or e.g. the distal segment of a BSSO."""
+    return roles.pickable(obj)
 
 
 class OMFS_CutProperties(bpy.types.PropertyGroup):
@@ -439,7 +441,7 @@ class OMFS_OT_update_cut(bpy.types.Operator):
 
 
 class OMFS_OT_apply_cut(bpy.types.Operator):
-    """Split the bone along the cut into a mobile segment and the proximal part (source kept, hidden)"""
+    """Cut the mobile segment out of the bone (the bone itself kept intact and visible)"""
     bl_idname = "omfs.apply_cut"
     bl_label = "Apply Cut"
     bl_options = {'REGISTER', 'UNDO'}
@@ -449,11 +451,11 @@ class OMFS_OT_apply_cut(bpy.types.Operator):
         if cut is None or cut.omfs_cut.source is None:
             self.report({'ERROR'}, "Choose the bone to cut")
             return {'CANCELLED'}
-        segment, proximal = apply_cut(context, cut)
+        segment = apply_cut(context, cut)
         if not segment.data.polygons:
             self.report({'WARNING'}, "The cut doesn't cross the bone: check its height")
         else:
-            self.report({'INFO'}, f"Created {segment.name} and {proximal.name}")
+            self.report({'INFO'}, f"Created {segment.name}")
         return {'FINISHED'}
 
 

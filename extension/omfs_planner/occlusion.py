@@ -302,7 +302,7 @@ def set_ghosts(scene, block, show):
 
 def _poll_arch(other):
     def poll(props, obj):
-        return obj.type == 'MESH' and obj.omfs.role == 'SCAN' and obj is not getattr(props, other)
+        return roles.pickable(obj) and obj is not getattr(props, other)
     return poll
 
 

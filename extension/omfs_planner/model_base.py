@@ -26,7 +26,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
 from mathutils.kdtree import KDTree
 
-from . import params, reference_frame, registration, text_labels
+from . import params, reference_frame, registration, roles, text_labels
 
 COLLECTION = "Modèles"
 TAG = "dental model"          # made_by of a generated model
@@ -912,7 +912,7 @@ def _rebuild(settings, context):
 
 
 class OMFS_ModelSettings(bpy.types.PropertyGroup):
-    scan: bpy.props.PointerProperty(name="Scan", type=bpy.types.Object, poll=lambda _s, o: is_scan(o),
+    scan: bpy.props.PointerProperty(name="Scan", type=bpy.types.Object, poll=roles.poll_pickable,
                                     description="Arcade (scan intra-oral ouvert) à fermer en modèle")
     height: bpy.props.FloatProperty(
         name="Hauteur du modèle", subtype='DISTANCE', default=params.MODEL_HEIGHT, min=5.0, soft_max=45.0,
@@ -947,16 +947,16 @@ class OMFS_ModelSettings(bpy.types.PropertyGroup):
     bar_diameter: bpy.props.FloatProperty(
         name="Diamètre de la barre", subtype='DISTANCE', default=params.MODEL_BAR_DIAMETER, min=1.0,
         soft_max=15.0, step=50, precision=1, update=_rebuild)
-    bite: bpy.props.PointerProperty(name="STL Bite", type=bpy.types.Object, poll=lambda _s, o: is_scan(o),
+    bite: bpy.props.PointerProperty(name="STL Bite", type=bpy.types.Object, poll=roles.poll_pickable,
                                     description="Scan d'occlusion (mot « bite » dans le nom, par défaut): "
                                                 "une partie du haut et une partie du bas")
-    upper: bpy.props.PointerProperty(name="Haut", type=bpy.types.Object, poll=lambda _s, o: is_scan(o),
+    upper: bpy.props.PointerProperty(name="Haut", type=bpy.types.Object, poll=roles.poll_pickable,
                                      description="Arcade du haut (par défaut: le scan dont le nom dit upper / haut)")
-    lower: bpy.props.PointerProperty(name="Bas", type=bpy.types.Object, poll=lambda _s, o: is_scan(o),
+    lower: bpy.props.PointerProperty(name="Bas", type=bpy.types.Object, poll=roles.poll_pickable,
                                      description="Arcade du bas (par défaut: le scan dont le nom dit lower / bas)")
-    pin_lower: bpy.props.PointerProperty(name="Modèle du bas", type=bpy.types.Object, poll=lambda _s, o: is_model(o),
+    pin_lower: bpy.props.PointerProperty(name="Modèle du bas", type=bpy.types.Object, poll=roles.poll_pickable,
                                          description="Porte les femelles, debout sur sa base (par défaut: son nom dit lower / bas)")
-    pin_upper: bpy.props.PointerProperty(name="Modèle du haut", type=bpy.types.Object, poll=lambda _s, o: is_model(o),
+    pin_upper: bpy.props.PointerProperty(name="Modèle du haut", type=bpy.types.Object, poll=roles.poll_pickable,
                                          description="Porte les bras et les pins mâles (par défaut: son nom dit upper / haut)")
     flip: bpy.props.BoolProperty(name="Inverser l'axe", default=False, update=_rebuild,
                                  description="Si la base apparaît du côté des dents")

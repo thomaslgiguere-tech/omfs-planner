@@ -993,8 +993,8 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     open_slices: bpy.props.BoolProperty(name="Ouvrir le CBCT en coupes", default=True,
                                         description="Axiale, sagittale, coronale et 3D (lecture en arrière-plan). "
                                                     "Les surfaces apparaissent en contours sur les coupes")
-    upper: bpy.props.PointerProperty(name="Empreinte du haut", type=bpy.types.Object, poll=_poll_scan)
-    lower: bpy.props.PointerProperty(name="Empreinte du bas", type=bpy.types.Object, poll=_poll_scan)
+    upper: bpy.props.PointerProperty(name="Empreinte du haut", type=bpy.types.Object, poll=roles.poll_pickable)
+    lower: bpy.props.PointerProperty(name="Empreinte du bas", type=bpy.types.Object, poll=roles.poll_pickable)
     status: bpy.props.EnumProperty(items=(('NONE', "", ""), ('RUNNING', "En cours", ""), ('READY', "Prête", ""),
                                           ('FAILED', "Échec", ""), ('IMPORTED', "Importée", "")))
     started: bpy.props.FloatProperty()

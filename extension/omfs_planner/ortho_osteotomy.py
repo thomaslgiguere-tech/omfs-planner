@@ -31,7 +31,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from . import landmarks, locking, movement, params, reference_frame, scene_setup
+from . import landmarks, locking, movement, params, reference_frame, roles, scene_setup
 
 MADE_BY = "Ortho osteotomy"
 COLLECTION = "Ostéotomies orthognathiques"
@@ -879,8 +879,7 @@ class OMFS_OT_ortho_rejoin(bpy.types.Operator):
 # --- Properties ---------------------------------------------------------------------------------
 
 def _is_bone(_self, obj):
-    return (obj.type == 'MESH' and obj.omfs.role == 'BONE' and not obj.omfs.made_by.startswith(MADE_BY)
-            and obj.name in bpy.context.scene.objects)
+    return roles.pickable(obj) and not obj.omfs.made_by.startswith(MADE_BY)
 
 
 class OMFS_OrthoCut(bpy.types.PropertyGroup):

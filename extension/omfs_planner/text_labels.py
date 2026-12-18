@@ -25,7 +25,7 @@ from bpy_extras.io_utils import ExportHelper
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from . import landmarks, locking, params
+from . import landmarks, locking, params, roles
 
 TEXT_TAG = "text label"         # made_by of a cutter
 MODES = (
@@ -43,9 +43,9 @@ def is_label(obj):
 
 
 def can_carry(obj):
-    """Can text go on this object? Any free mesh, never raw anatomy (CBCT, scans) nor a text itself."""
+    """Can text go on this object? Any unlocked mesh (locked anatomy is protected), never a text itself."""
     return (isinstance(obj, bpy.types.Object) and obj.type == 'MESH' and not is_label(obj)
-            and obj.omfs.role not in ANATOMY and not locking.is_locked(obj))
+            and not locking.is_locked(obj))      # any role, anatomy too once unlocked (surgeon, 2026-12-17)
 
 
 def target(context):

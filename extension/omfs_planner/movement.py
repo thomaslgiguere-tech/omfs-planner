@@ -42,7 +42,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from gpu_extras.batch import batch_for_shader
 from mathutils import Euler, Matrix, Vector
 
-from . import landmarks, locking, reference_frame
+from . import landmarks, locking, reference_frame, roles
 
 # Every pivot ever offered (the enum's numbers stay fixed: saved files keep their choice).
 ALL_PIVOTS = ('POG', 'ME', 'CENTRE', 'UI', 'ANS', 'A', 'PNS', 'LI')   # BSSO's LI was missing (2026-12-04)
@@ -491,7 +491,7 @@ class OMFS_MoveProperties(bpy.types.PropertyGroup):
 
 class OMFS_MovementSceneProperties(bpy.types.PropertyGroup):
     segment: bpy.props.PointerProperty(
-        name="Segment", type=bpy.types.Object, poll=lambda _self, obj: is_segment(obj),
+        name="Segment", type=bpy.types.Object, poll=roles.poll_pickable,
         description="Segment to move (the first segment, if empty)")
 
 

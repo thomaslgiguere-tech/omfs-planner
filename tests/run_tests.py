@@ -217,12 +217,12 @@ def test_osteotomy():
     assert props.extent_r == props.extent_l == params.CUT_POSTERIOR_EXTENT == 30.0, "default: far behind the foramina"
     props.extent_r = props.extent_l = 15.0
     vertices_before = len(bone.data.vertices)
-    segment, proximal = osteotomy.apply_cut(bpy.context, cut)
+    segment = osteotomy.apply_cut(bpy.context, cut)
     # Segment: x -30..30, y -20..15 (posterior extent), z -65..-45 -> 60 * 35 * 20 mm3.
     assert abs(volume(segment) - 42000) < 1, volume(segment)
-    assert abs(volume(proximal) - (72000 - 42000)) < 1, volume(proximal)
-    assert segment.omfs.role == 'SEGMENT' and proximal.omfs.role == 'BONE' and proximal.hide_select
-    assert len(bone.data.vertices) == vertices_before and bone.hide_get(), "source must stay intact, hidden"
+    assert segment.omfs.role == 'SEGMENT'
+    assert not [o for o in scene.objects if o.name.endswith(" proximal")], "no proximal copy (surgeon, 2026-12-17)"
+    assert len(bone.data.vertices) == vertices_before and not bone.hide_get(), "source intact, still shown"
     assert bone.color[3] == 1.0, "opaque again once the cut is applied"
     assert props.applied_state == repr(osteotomy.state(props))
 
@@ -233,7 +233,7 @@ def test_osteotomy():
     assert not any(o.hide_get() for o in helpers)
 
     osteotomy.apply_cut(bpy.context, cut)   # re-applying replaces, never duplicates
-    assert sum(o.omfs.made_by == cut.name for o in scene.objects) == 2
+    assert sum(o.omfs.made_by == cut.name for o in scene.objects) == 1
     assert {o.name for o in scene.objects if o.omfs.role == 'MARKER'} == {"Star R", "Star L"}
     for obj in (canal,):
         bpy.data.objects.remove(obj)
@@ -1003,7 +1003,8 @@ def test_spring_release():
 
 def test_anatomy_pickers_take_segmentation_imports():
     """Teeth / bone imported from the Segmentation workspace (made_by "Segmentation") can be chosen for the scan's
-    registration and the genioplasty; the workspace's own surfaces (another scene) and generated objects cannot."""
+    registration and the genioplasty; the workspace's own surfaces (another scene) cannot; since 2026-12-17 any
+    other surface of the plan can be chosen too (the role no longer filters the pickers)."""
     scene = bpy.context.scene
     imported = box_object("Dents du bas", 'TEETH', (0, 0, 0), (10, 10, 10))
     imported.omfs.made_by = "Segmentation"
@@ -1016,7 +1017,7 @@ def test_anatomy_pickers_take_segmentation_imports():
     poll = registration._is_role('TEETH')
     assert poll(None, imported), "the planning scene's imported teeth"
     assert not poll(None, working), "not the Segmentation workspace's surface (another scene)"
-    assert not poll(None, helper), "not a generated object"
+    assert poll(None, helper), "any surface of the plan (surgeon, 2026-12-17)"
     bone = box_object("Mandibule", 'BONE', (0, 0, 0), (10, 10, 10))
     bone.omfs.made_by = "Segmentation"
     assert osteotomy._is_bone(None, bone), "genioplasty: the imported mandible"
@@ -1745,22 +1746,44 @@ def test_reapplied_cut_keeps_movement():
     bpy.context.view_layer.update()
     cut = osteotomy.add_cut(scene)
     cut.omfs_cut.source = bone
-    segment, _proximal = osteotomy.apply_cut(bpy.context, cut)
+    segment = osteotomy.apply_cut(bpy.context, cut)
     assert segment.omfs_move.has_preop and segment.omfs_move.pivot_kind == 'POG'
     segment.omfs_move.anterior = 4.0
     segment.omfs_move.pitch = radians(-5)
     moved = segment.matrix_world.copy()
     cut.omfs_cut.below_foramina = 6.0
-    segment, _proximal = osteotomy.apply_cut(bpy.context, cut)
+    segment = osteotomy.apply_cut(bpy.context, cut)
     assert abs(segment.omfs_move.anterior - 4.0) < 1e-6 and abs(segment.omfs_move.pitch + radians(5)) < 1e-6
     assert_same_matrix(segment.matrix_world, moved, "the new segment takes the planned position")
+
+
+
+def test_genioplasty_on_bsso_distal_segment():
+    """The genioplasty can be cut in the distal segment of a BSSO instead of the native mandible (surgeon,
+    2026-12-17): it is offered as the bone to cut, only the chin segment is made, the distal segment stays
+    intact and shown."""
+    scene = bpy.context.scene
+    cut = osteotomy.find_cut(scene)                  # from test_reapplied_cut_keeps_movement
+    distal = box_object("Mandibule distale (BSSO)", 'SEGMENT', (0, 0, -50), (60, 40, 30))
+    distal.omfs.made_by = "BSSO"
+    assert osteotomy._is_bone(None, distal), "offered as the bone to cut"
+    before = cut.omfs_cut.source
+    cut.omfs_cut.source = distal
+    count = len(distal.data.vertices)
+    segment = osteotomy.apply_cut(bpy.context, cut)
+    assert segment.omfs.role == 'SEGMENT' and segment.data.polygons and segment != distal
+    assert len(distal.data.vertices) == count and not distal.hide_get() and distal.omfs.role == 'SEGMENT'
+    assert not [o for o in scene.objects if o.name.endswith(" proximal")]
+    cut.omfs_cut.source = before
+    osteotomy.apply_cut(bpy.context, cut)
+    bpy.data.objects.remove(distal)
 
 
 def test_movement_on_osteotomy_plane():
     scene = bpy.context.scene
     cut = osteotomy.find_cut(scene)                  # from test_reapplied_cut_keeps_movement
     cut.omfs_cut.profile_angle = radians(10)         # the cut rises anteriorly
-    segment, _proximal = osteotomy.apply_cut(bpy.context, cut)
+    segment = osteotomy.apply_cut(bpy.context, cut)
     props = segment.omfs_move
     assert props.axes == 'CUT'
     movement.back_to_preop(scene, segment)
@@ -2695,11 +2718,12 @@ def test_splint_text_and_checks():
 
 
 def test_universal_text():
-    """The same text tool on any printable part (a guide, a model...), never on raw anatomy."""
+    """The same text tool on any part (a guide, a model...), never on locked anatomy (unlocked: allowed)."""
     scene = bpy.context.scene
     guide = box_object("Text guide", 'GUIDE', (0, 700, 0), (30, 10, 10))      # top face at z = 5
     bone = box_object("Text bone", 'BONE', (0, 750, 0), (30, 10, 10))
-    assert text_labels.can_carry(guide) and not text_labels.can_carry(bone), "CBCT data is never written on"
+    locking.set_locked(bone, True)
+    assert text_labels.can_carry(guide) and not text_labels.can_carry(bone), "locked CBCT data is never written on"
     locking.set_locked(guide, True)
     assert not text_labels.can_carry(guide), "locked: not editable"
     locking.set_locked(guide, False)
@@ -3630,7 +3654,7 @@ def test_anatomy_job_and_import():
             assert set(done) == {"SKIN", "UAW"}, "an older result's vertebrae are skipped"
             assert done["SKIN"].omfs.role == 'SKIN' and done["UAW"].omfs.role == 'AIRWAY'
             assert all(o.hide_select and o.omfs.made_by == anatomy.MADE_BY for o in done.values()), "locked, tagged"
-            assert not osteotomy._is_bone(None, done["SKIN"]), "never taken for the jaw bone"
+            assert osteotomy._is_bone(None, done["SKIN"]), "any surface can be chosen (surgeon, 2026-12-17)"
             assert anatomy.airway_volume(plan) == 35.7
             assert landmarks.find(plan, 'OD') is None, "no landmark from AMASSS any more"
             count = len(bpy.data.objects)

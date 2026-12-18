@@ -81,6 +81,17 @@ def role_from_filename(filename):
     return 'OTHER'
 
 
+def pickable(obj):
+    """What every object picker offers (surgeon, 2026-12-17: a role never blocks a choice): any mesh of the current
+    scene that is a surface, not a helper drawn in the view (landmark, plane, marker...)."""
+    return (isinstance(obj, bpy.types.Object) and obj.type == 'MESH' and obj.omfs.role not in NOT_SURFACES
+            and obj.name in bpy.context.scene.objects)
+
+
+def poll_pickable(_props, obj):
+    return pickable(obj)
+
+
 def apply_role_color(obj):
     obj.color = COLORS[obj.omfs.role]
 
