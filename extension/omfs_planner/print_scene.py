@@ -263,15 +263,44 @@ def blocker_mesh(mesh):
     keep |= {f for face in list(keep) for v in face.verts for f in v.link_faces
              if max(e.calc_length() for e in f.edges) <= reach}
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in keep], context='FACES')
-    bm.normal_update()
-    for v in bm.verts:
-        v.co -= v.normal * params.PRINT_BLOCKER_HALF
-    bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=-2 * params.PRINT_BLOCKER_HALF)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     out = bpy.data.meshes.new("Zone sans support")
-    bm.to_mesh(out)
+    out.from_pydata(*shell(bm, params.PRINT_BLOCKER_HALF))
     bm.free()
+    out.validate()
+    out.update()
     return out
+
+
+def shell(bm, half):
+    """(vertices, [], faces) of a closed slab around a surface patch: each vertex moved exactly `half` mm out
+    and in along its own normal, the two sides joined by walls along the patch's border. Not bmesh's Solidify:
+    its thickness is corrected by the angle between faces, and on the slivers and folds of a 200k-vertex CBCT
+    mesh that correction sent vertices metres away (surgeon, 2026-12-17: no-support zones useless on export)."""
+    bm.verts.ensure_lookup_table()
+    bm.verts.index_update()
+    bm.normal_update()
+    n = len(bm.verts)
+    co = np.array([tuple(v.co) for v in bm.verts])
+    normals = np.zeros((n, 3))
+    for face in bm.faces:                                  # area-weighted, so slivers count for nothing
+        weight = face.calc_area()
+        for v in face.verts:
+            normals[v.index] += np.array(face.normal) * weight
+    length = np.linalg.norm(normals, axis=1)
+    lost = length < 1e-12
+    normals[lost] = (0.0, 0.0, 1.0)
+    normals[~lost] /= length[~lost, None]
+    verts = np.concatenate((co + normals * half, co - normals * half))
+    faces = [tuple(v.index for v in f.verts) for f in bm.faces]
+    faces += [tuple(v.index + n for v in reversed(f.verts)) for f in bm.faces]
+    for edge in bm.edges:
+        if len(edge.link_faces) != 1:
+            continue
+        face = edge.link_faces[0]
+        loop = next(l for l in face.loops if l.edge == edge)
+        a, b = loop.vert.index, loop.link_loop_next.vert.index     # the face's own direction along the edge
+        faces.append((b, a, a + n, b + n))
+    return verts.tolist(), [], faces
 
 
 def refresh_blocker(scene, part):

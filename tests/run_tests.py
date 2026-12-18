@@ -3267,6 +3267,38 @@ def test_print_3mf_shares_vertices():
     assert config.count("SupportBlocker") == 1 and config.count("ModelPart") == 2 and 'key="supports_enable" value="0"' in config
 
 
+
+def test_print_blocker_slab_stays_on_its_faces():
+    """The no-support slab is exactly ±PRINT_BLOCKER_HALF around its faces and closed, even on a sharp fold and a
+    zero-area sliver (surgeon, 2026-12-17: on a CBCT mandible the old Solidify sent it metres away)."""
+    bm = bmesh.new()
+    rows = [[bm.verts.new((x, y, 0.0)) for x in range(6)] for y in range(6)]
+    for x in range(6):
+        rows[3][x].co.z = 0.0
+        rows[4][x].co.z = 0.3                     # a fold almost back on itself: z goes up, then back over
+        rows[4][x].co.y = 2.9
+        rows[5][x].co.z = 0.35
+        rows[5][x].co.y = 2.0
+    for y in range(5):
+        for x in range(5):
+            bm.faces.new((rows[y][x], rows[y][x + 1], rows[y + 1][x + 1], rows[y + 1][x]))
+    a, b = rows[0][0], rows[0][1]
+    sliver = bm.verts.new(((a.co.x + b.co.x) / 2, -1e-9, 0.0))        # zero-area triangle on the rim
+    bm.faces.new((a, sliver, b))
+    mesh = bpy.data.meshes.new("Pli")
+    bm.to_mesh(mesh)
+    bm.free()
+    print_scene.set_bearing(mesh, np.ones(len(mesh.polygons), bool))
+    slab = print_scene.blocker_mesh(mesh)
+    co = np.array([tuple(v.co) for v in slab.vertices])
+    src = np.array([tuple(v.co) for v in mesh.vertices])
+    h = params.PRINT_BLOCKER_HALF + 1e-4
+    assert (co.min(0) >= src.min(0) - h).all() and (co.max(0) <= src.max(0) + h).all(), (co.min(0), co.max(0))
+    assert print_scene.open_edges(slab) == 0, "closed"
+    for m in (mesh, slab):
+        bpy.data.meshes.remove(m)
+
+
 def test_print_scene_copies_and_checks():
     """Parts are copied to the print scene (the plan is untouched); the face that fits the bone is a bearing
     surface, turned up and tilted, with its no-support slab; raft, build volume and file name."""
