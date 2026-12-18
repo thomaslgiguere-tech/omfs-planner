@@ -3100,6 +3100,60 @@ def test_pin_braces():
         bpy.data.objects.remove(landmarks.find(scene, lm))
 
 
+
+def test_reinforcement_between_two_points():
+    """"Renfort entre deux points" (surgeon, 2026-12-17): a tube between two clicked points of any object, Ø 8 mm by
+    default; its ends flare and lie on the surface (no rim), closed, united to the object into one piece; follows
+    the object and the diameter setting."""
+    scene = bpy.context.scene
+    left = dense_box("Renfort cible", 'OTHER', (-20, 900, 0), (20, 20, 20))     # two blocks, 20 mm apart, one object
+    right = dense_box("Renfort droite", 'OTHER', (20, 900, 0), (20, 20, 20))
+    for obj in scene.objects:
+        obj.select_set(False)
+    left.select_set(True)
+    right.select_set(True)
+    bpy.context.view_layer.objects.active = left
+    bpy.ops.object.join()
+    target = bpy.context.active_object
+    assert params.REINFORCE_DIAMETER == 8.0 and scene.omfs_pins.reinforce_diameter == 8.0
+    a, b = Vector((-10, 900, 0)), Vector((10, 900, 0))                        # facing walls
+    part = pins.add_reinforcement(scene, target, a, b, Vector((1, 0, 0)), Vector((-1, 0, 0)))
+    assert part in pins.reinforcements(scene)
+    mod = next(m for m in target.modifiers if m.object == part)
+    assert mod.operation == 'UNION'
+    bm = bmesh.new()
+    bm.from_mesh(part.data)
+    assert all(e.is_manifold for e in bm.edges), "closed"
+    bm.free()
+    co = np.array([tuple(v.co) for v in part.data.vertices])
+    n = pins.SEGMENTS
+    first, last = co[:n], co[-2 - n:-2]
+    assert np.abs(first[:, 0] + 10).max() < 1e-3 and np.abs(last[:, 0] - 10).max() < 1e-3, "end rings on the walls"
+    spread = np.linalg.norm(first[:, 1:] - (900, 0), axis=1).min()
+    assert spread > 4.0 + 1.5, f"flared wider than the tube ({spread})"
+    middle = co[np.abs(co[:, 0]) < 1.0]
+    assert abs(np.linalg.norm(middle[:, 1:] - (900, 0), axis=1).max() - 4.0) < 0.05, "Ø 8 mm in the middle"
+    dg = bpy.context.evaluated_depsgraph_get()
+    bm = bmesh.new()
+    bm.from_mesh(target.evaluated_get(dg).to_mesh())
+    assert len(model_base.bmesh_pieces(bm)) == 1, "the two blocks and the tube: one piece"
+    bm.free()
+    target.evaluated_get(dg).to_mesh_clear()
+    scene.omfs_pins.reinforce_diameter = 10.0                                   # the setting rebuilds it
+    co = np.array([tuple(v.co) for v in part.data.vertices])
+    middle = co[np.abs(co[:, 0]) < 1.0]
+    assert abs(np.linalg.norm(middle[:, 1:] - (900, 0), axis=1).max() - 5.0) < 0.05
+    scene.omfs_pins.reinforce_diameter = params.REINFORCE_DIAMETER
+    target.location.z += 7.0                                                    # moved: rebuilt where it is
+    bpy.context.view_layer.update()
+    pins.build_all(scene)
+    co = np.array([tuple(v.co) for v in part.data.vertices])
+    assert abs(co[:, 2].mean() - 7.0) < 0.5, "it follows its object"
+    bpy.ops.omfs.remove_reinforcement(part_name=part.name)
+    assert not pins.reinforcements(scene) and not target.modifiers
+    bpy.data.objects.remove(target)
+
+
 def test_bone_rest_block():
     # Pure geometry: an arm along X 10 mm above a sphere of bone; the block is as wide as the tube,
     # closed, facing out, and every point of its foot lies on the bone surface.

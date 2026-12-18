@@ -1365,6 +1365,13 @@ def draw_pins_settings(layout, context):
     for name in ("brace_at", "brace_diameter"):
         col.prop(p, name)
     col = layout.column(align=True)
+    col.label(text="Renfort entre deux points")
+    col.prop(p, "reinforce_diameter")
+    for part in pins.reinforcements(context.scene):
+        row = col.row(align=True)
+        row.label(text=f"{part.name} → {part.get('omfs_target', '?')}", icon='MESH_CYLINDER')
+        row.operator("omfs.remove_reinforcement", text="", icon='X').part_name = part.name
+    col = layout.column(align=True)
     col.label(text="Appui osseux (largeur = Ø du bras)")
     for name in ("rest_thickness", "rest_gap"):
         col.prop(p, name)

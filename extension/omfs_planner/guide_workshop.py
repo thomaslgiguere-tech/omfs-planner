@@ -1320,6 +1320,11 @@ tool('PIN_BRACES', "Relier les bras (renforts)", 'LINKED', 'PINS',
      "bras (au milieu par défaut). Uni à la chape: les bras se renforcent les uns les autres. Refait avec les "
      "bras; position et diamètre dans les réglages des pins. Averti s'il passe près de l'os.",
      "Aucun (le plus proche: Meshmix > tube entre deux points)", "", operator="omfs.pin_braces")(lambda c: None)
+tool('REINFORCE', "Renfort entre deux points", 'MESH_CYLINDER', 'PINS',
+     "Sur l'objet en modification (n'importe lequel): clic au début, clic à la fin. Un tube les relie (Ø 8 mm par "
+     "défaut, réglable), dont les bouts s'évasent et se collent à la surface comme un aimant: raccord lisse, sans "
+     "rebord. Uni à l'objet par un Boolean. Plusieurs de suite possibles; clic droit pour finir.",
+     "Meshmix > Add Tube", "", operator="omfs.add_reinforcement")(lambda c: None)
 
 
 # --- 7. Check ----------------------------------------------------------------------------

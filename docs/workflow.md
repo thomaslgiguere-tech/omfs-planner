@@ -434,6 +434,13 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
     default, "Position sur les bras"). United to the cap like the arms, rebuilt with them (an arm added or
     a pin removed reties the neighbours); X in the pin settings removes them. A brace closer than 0.5 mm to
     the bone is reported (move it along the arms).
+  - Reinforcement between two points, "Renfort entre deux points" (surgeon, 2026-12-17), in the same section:
+    on the object being modified (any object), click the start, then the end; a straight tube joins them
+    (Ø 8 mm by default, REINFORCE_DIAMETER, its own setting). Its ends flare out by 2 mm (REINFORCE_FILLET) and
+    are pulled onto the surface like a magnet: the end ring lies on it, the rings before come closer smoothly, so
+    the join is tangent, without a rim (like Meshmixer's Add Tube). United to the object (Boolean, Exact solver);
+    the points are kept in the object's coordinates (it can be moved), rebuilt with the diameter; several in a
+    row, right-click to finish; X in the pin settings removes one.
   - Every part is a generated closed mesh under a Boolean modifier: settings rebuild all parts;
     nothing is cut until Appliquer. Each connection is an Empty "Pin n" at its stop, trash to remove.
     Dimensions in params.py (PIN_*), all TO TEST by printing. Case1: build 0.14 s, cap Boolean 0.6 s.

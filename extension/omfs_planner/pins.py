@@ -21,6 +21,12 @@ Braces (renforts, surgeon 2026-12-14): "Relier les bras" ties each arm to its ne
 straight tube at the same point along both arms (PIN_BRACE_AT of the way from the cap), united to the cap like the
 arms and rebuilt with them, so the arms stiffen each other. A brace that comes near the bone is reported.
 
+Reinforcement (renfort entre deux points, surgeon 2026-12-17): two clicks on the object being modified (any
+object), a tube between them (Ø 8 mm by default). Its ends flare out and are pulled onto the surface (magnet):
+the last ring lies on it, the ones before come closer step by step, so the tube joins the surface smoothly,
+without a rim, like Meshmixer's Add Tube. United to the object like the arms; the two points are kept in the
+object's coordinates (they follow it), rebuilt when the diameter changes.
+
 Bone rest (appui osseux): one click on the bone above the osteotomy and the closest arm gets a
 rectangular block, as wide as the arm, from the arm straight down to the bone; its foot is fitted to
 the bone surface ray by ray (BONE_REST_GRID apart), so the cap also rests exactly on the bone that
@@ -127,6 +133,41 @@ def arm_path(start, normal, end, axis):
     reach = np.linalg.norm(end - start) / 3
     count = max(16, int(np.linalg.norm(end - start) / 0.5))
     return bezier(start - normal * SINK, start + normal * reach, end + axis * reach, end - axis * SINK, count)
+
+
+def reinforcement(a, b, normal_a, normal_b, radius, fillet, closest, step=params.REINFORCE_RING_STEP):
+    """Closed tube from `a` to `b` (two points on a surface), its ends flared by `fillet` and pulled onto the
+    surface: `closest(point) -> point` on it. The ring at each end lies on the surface; the rings before move
+    towards it by a weight going smoothly from 1 to 0 over the flare (radius + fillet), so the tube meets the
+    surface tangentially, without a rim. Each end is closed inside the object (`normal_*` point outwards)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    length = float(np.linalg.norm(b - a))
+    u = (b - a) / length
+    v, w = basis(u)
+    flare = min(radius + fillet, length / 2)
+    rings_in_flare = max(4, int(np.ceil(flare / step)))
+    stations = np.unique(np.concatenate((np.linspace(0, flare, rings_in_flare + 1),
+                                         np.linspace(flare, length - flare, max(2, int((length - 2 * flare) / 2) + 2)),
+                                         length - np.linspace(0, flare, rings_in_flare + 1))))
+    angles = np.linspace(0, 2 * np.pi, SEGMENTS, endpoint=False)
+    circle = np.outer(np.cos(angles), v) + np.outer(np.sin(angles), w)
+    rings = []
+    for at in stations:
+        t = max(0.0, 1.0 - min(at, length - at) / flare) if flare > 0 else 0.0   # 1 at an end, 0 past the flare
+        ring = a + u * at + circle * (radius + fillet * t * t)
+        weight = t * t * (3 - 2 * t)                       # smooth: tangent to the tube and to the surface
+        if weight > 0:
+            ring = ring + weight * (np.array([closest(p) for p in ring]) - ring)
+        rings.append(ring)
+    inner = [a - np.asarray(normal_a, float) * radius, b - np.asarray(normal_b, float) * radius]
+    n, k = SEGMENTS, len(rings)
+    verts = np.concatenate(rings + [np.array(inner)])
+    start, end = k * n, k * n + 1
+    faces = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j)
+             for i in range(k - 1) for j in range(n)]
+    faces += [(start, (j + 1) % n, j) for j in range(n)]
+    faces += [(end, (k - 1) * n + j, (k - 1) * n + (j + 1) % n) for j in range(n)]
+    return verts, faces
 
 
 def rest_block(path, radius, thickness, bone_point, cast, grid=params.BONE_REST_GRID):
@@ -462,9 +503,65 @@ def build_braces(scene):
     return "; ".join(warnings) or None
 
 
+REINFORCE_TAG = "renfort libre"     # made_by of a reinforcement between two points
+
+
+def reinforcements(scene):
+    return sorted((o for o in scene.objects if o.omfs.made_by == REINFORCE_TAG), key=lambda o: o.name)
+
+
+def surface_closest(obj):
+    """closest(world point) -> world point on the object's own mesh."""
+    to_local, to_world = obj.matrix_world.inverted(), obj.matrix_world
+    def closest(point):
+        ok, location, _normal, _index = obj.closest_point_on_mesh(to_local @ Vector(point))
+        return np.array(to_world @ location) if ok else np.asarray(point)
+    return closest
+
+
+def build_reinforcement(scene, part):
+    """(Re)make one reinforcement from its stored points (in its object's coordinates). False if its object
+    is gone (the part is then removed)."""
+    target = bpy.data.objects.get(part.get("omfs_target", ""))
+    if target is None or target.name not in scene.objects:
+        remove_part(part)
+        return False
+    ends = np.array(part["omfs_ends"], float).reshape(4, 3)        # a, b, normal a, normal b (local)
+    m = np.array(target.matrix_world)
+    a, b = (m[:3, :3] @ ends[i] + m[:3, 3] for i in (0, 1))
+    na, nb = (m[:3, :3] @ ends[i] for i in (2, 3))
+    na, nb = na / np.linalg.norm(na), nb / np.linalg.norm(nb)
+    p = scene.omfs_pins
+    verts, faces = reinforcement(a, b, na, nb, p.reinforce_diameter / 2, params.REINFORCE_FILLET, surface_closest(target))
+    make_part(part.name, verts, faces, part.users_collection[0])
+    part.omfs.made_by = REINFORCE_TAG
+    mod = boolean_on(target, part, 'UNION', 'EXACT')
+    mod.use_self = True                       # the flared ends may fold a little onto themselves
+    return True
+
+
+def add_reinforcement(scene, target, a, b, normal_a, normal_b):
+    """A new reinforcement on `target` between two clicked points (world). Returns its part."""
+    to_local = np.array(target.matrix_world.inverted())
+    local = [to_local[:3, :3] @ np.asarray(x, float) + to_local[:3, 3] for x in (a, b)]
+    local += [to_local[:3, :3] @ np.asarray(x, float) for x in (normal_a, normal_b)]
+    n = 1
+    while bpy.data.objects.get(f"Renfort libre {n}") is not None:
+        n += 1
+    coll = target.users_collection[0] if target.users_collection else scene.collection
+    part = make_part(f"Renfort libre {n}", np.zeros((4, 3)), [(0, 1, 2), (0, 2, 3), (0, 3, 1), (1, 3, 2)], coll)
+    part.omfs.made_by = REINFORCE_TAG
+    part["omfs_target"] = target.name
+    part["omfs_ends"] = [float(x) for x in np.concatenate(local)]
+    build_reinforcement(scene, part)
+    return part
+
+
 def build_all(scene):
     warnings = [w for kind in ('GUIDE', 'MODEL') for w in (build(scene, site) for site in sites(scene, kind)) if w]
     warnings.append(build_braces(scene))
+    for part in reinforcements(scene):
+        build_reinforcement(scene, part)
     return "; ".join(w for w in warnings if w) or None
 
 
@@ -671,6 +768,8 @@ class OMFS_PinSettings(bpy.types.PropertyGroup):
         name="Position sur les bras", default=params.PIN_BRACE_AT, min=0.05, max=0.95, subtype='FACTOR',
         update=_on_dims, description="Où le renfort rejoint chaque bras: 0 = à la chape, 1 = au dos de la pin")
     brace_diameter: _dim("Ø du renfort", params.PIN_BRACE_DIAMETER, "Diamètre du tube entre deux bras", 0.5)
+    reinforce_diameter: _dim("Ø du renfort libre", params.REINFORCE_DIAMETER,
+                             "Renfort entre deux points: diamètre du tube (ses bouts s'évasent et épousent la surface)", 0.5)
     rest_gap: _dim("Jeu de l'appui", params.BONE_REST_GAP,
                    "Appui osseux: espace laissé entre le bloc et l'os (0 = contact exact)")
     stem_diameter: _dim("Ø de la tige", params.PIN_STEM_DIAMETER,
@@ -1059,6 +1158,55 @@ class OMFS_OT_remove_pin(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class OMFS_OT_add_reinforcement(ClickOperator, bpy.types.Operator):
+    """Renfort entre deux points: cliquez le début puis la fin sur l'objet en modification; un tube les relie, dont
+    les bouts s'évasent et épousent la surface (raccord lisse, comme Add Tube de Meshmixer), uni à l'objet"""
+    bl_idname = "omfs.add_reinforcement"
+    bl_label = "Renfort entre deux points"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def invoke(self, context, event):
+        from . import guide_workshop
+        target = guide_workshop.target_guide(context)
+        if target is None:
+            self.report({'ERROR'}, guide_workshop.NO_TARGET)
+            return {'CANCELLED'}
+        target.hide_set(False)
+        self.first = None
+        return self.start(context, target)
+
+    def header(self, context):
+        which = "le début" if self.first is None else "la fin"
+        return f"Cliquez sur {self.target.name} {which} du renfort   |   Clic droit / Échap: terminer"
+
+    def clicked(self, context, point, normal):
+        if self.first is None:
+            self.first = (point, normal)
+            return False
+        if (point - self.first[0]).length < 1.0:
+            self.report({'WARNING'}, "Les deux points sont trop proches")
+            return False
+        part = add_reinforcement(context.scene, self.target, self.first[0], point, self.first[1], normal)
+        self.report({'INFO'}, f"{part.name} ajouté à {self.target.name}")
+        self.first = None                         # another one can follow, until right-click
+        return False
+
+
+class OMFS_OT_remove_reinforcement(bpy.types.Operator):
+    """Retirer ce renfort (et son Boolean)"""
+    bl_idname = "omfs.remove_reinforcement"
+    bl_label = "Retirer le renfort"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    part_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        part = bpy.data.objects.get(self.part_name)
+        if part is not None and part.omfs.made_by == REINFORCE_TAG:
+            remove_part(part)
+        return {'FINISHED'}
+
+
 class OMFS_OT_pin_braces(bpy.types.Operator):
     """Relier chaque bras à son voisin par un tube de renfort (de gauche à droite), uni à la chape: les bras se
     renforcent les uns les autres. Refait avec les bras; réglages (position, Ø) dans Tubes et pins"""
@@ -1085,7 +1233,8 @@ class OMFS_OT_pin_braces(bpy.types.Operator):
 
 
 classes = (OMFS_PinSite, OMFS_PinSettings, OMFS_OT_add_pin_female, OMFS_OT_add_pin_arm, OMFS_OT_add_bone_rest,
-           OMFS_OT_remove_bone_rest, OMFS_OT_add_model_pin, OMFS_OT_remove_pin, OMFS_OT_pin_braces)
+           OMFS_OT_remove_bone_rest, OMFS_OT_add_model_pin, OMFS_OT_remove_pin, OMFS_OT_pin_braces,
+           OMFS_OT_add_reinforcement, OMFS_OT_remove_reinforcement)
 
 
 def register():
