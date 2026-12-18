@@ -3118,7 +3118,7 @@ def test_reinforcement_between_two_points():
     assert params.REINFORCE_DIAMETER == 8.0 and scene.omfs_pins.reinforce_diameter == 8.0
     a, b = Vector((-10, 900, 0)), Vector((10, 900, 0))                        # facing walls
     part = pins.add_reinforcement(scene, target, a, b, Vector((1, 0, 0)), Vector((-1, 0, 0)))
-    assert part in pins.reinforcements(scene)
+    assert part in pins.reinforcements(scene) and not part["omfs_warning"], part["omfs_warning"]
     mod = next(m for m in target.modifiers if m.object == part)
     assert mod.operation == 'UNION'
     bm = bmesh.new()
@@ -3152,6 +3152,22 @@ def test_reinforcement_between_two_points():
     bpy.ops.omfs.remove_reinforcement(part_name=part.name)
     assert not pins.reinforcements(scene) and not target.modifiers
     bpy.data.objects.remove(target)
+
+    # A thin ramus (3 mm), clicked 2 mm from its rim (surgeon, 2026-12-17): the flare stays on the clicked face,
+    # nothing wraps round the rim onto the other side, the end does not come out of the far face.
+    plate = dense_box("Branche mince", 'OTHER', (0, 950, 0), (30, 30, 3))        # top face z = 1.5, bottom -1.5
+    other = dense_box("Autre bloc", 'OTHER', (0, 950, 40), (30, 30, 3))
+    part = pins.add_reinforcement(scene, plate, Vector((13, 950, 1.5)), Vector((13, 950, 38.5)),
+                                  Vector((0, 0, 1)), Vector((0, 0, -1)))
+    co = np.array([tuple(v.co) for v in part.data.vertices])
+    low = co[co[:, 2] < 20]
+    assert low[:, 2].min() > 1.5 - 0.4 * 3 - 1e-3, f"the end stays inside the 3 mm plate ({low[:, 2].min()})"
+    past = low[low[:, 0] > 15.0]                                                # beyond the rim at x = 15
+    assert (past[:, 2] > 1.5 - 1e-3).all(), "nothing wraps round the rim below the clicked face"
+    assert "dépasse le rebord" in part["omfs_warning"], "the 8 mm tube is wider than the 2 mm left to the rim"
+    bpy.ops.omfs.remove_reinforcement(part_name=part.name)
+    for obj in (plate, other):
+        bpy.data.objects.remove(obj)
 
 
 def test_bone_rest_block():

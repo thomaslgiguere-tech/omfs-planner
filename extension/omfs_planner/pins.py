@@ -135,11 +135,15 @@ def arm_path(start, normal, end, axis):
     return bezier(start - normal * SINK, start + normal * reach, end + axis * reach, end - axis * SINK, count)
 
 
-def reinforcement(a, b, normal_a, normal_b, radius, fillet, closest, step=params.REINFORCE_RING_STEP):
+def reinforcement(a, b, normal_a, normal_b, radius, fillet, project, depth_a, depth_b,
+                  step=params.REINFORCE_RING_STEP):
     """Closed tube from `a` to `b` (two points on a surface), its ends flared by `fillet` and pulled onto the
-    surface: `closest(point) -> point` on it. The ring at each end lies on the surface; the rings before move
+    clicked surface: `project(point, normal) -> point` on the surface straight under it along that end's normal,
+    on a face turned the same way, or None. The ring at each end lies on the surface; the rings before move
     towards it by a weight going smoothly from 1 to 0 over the flare (radius + fillet), so the tube meets the
-    surface tangentially, without a rim. Each end is closed inside the object (`normal_*` point outwards)."""
+    surface tangentially, without a rim. Where the surface under a vertex is not the clicked one (past a rim, a
+    thin ramus' other side), that vertex keeps the tube's radius and is not pulled: nothing wraps round the rim
+    (surgeon, 2026-12-17). Each end closes `depth_*` mm inside the object (`normal_*` point outwards)."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     length = float(np.linalg.norm(b - a))
     u = (b - a) / length
@@ -151,15 +155,21 @@ def reinforcement(a, b, normal_a, normal_b, radius, fillet, closest, step=params
                                          length - np.linspace(0, flare, rings_in_flare + 1))))
     angles = np.linspace(0, 2 * np.pi, SEGMENTS, endpoint=False)
     circle = np.outer(np.cos(angles), v) + np.outer(np.sin(angles), w)
+    normal_a, normal_b = np.asarray(normal_a, float), np.asarray(normal_b, float)
     rings = []
     for at in stations:
         t = max(0.0, 1.0 - min(at, length - at) / flare) if flare > 0 else 0.0   # 1 at an end, 0 past the flare
-        ring = a + u * at + circle * (radius + fillet * t * t)
+        centre = a + u * at
+        plain = centre + circle * radius
+        ring = centre + circle * (radius + fillet * t * t)
         weight = t * t * (3 - 2 * t)                       # smooth: tangent to the tube and to the surface
         if weight > 0:
-            ring = ring + weight * (np.array([closest(p) for p in ring]) - ring)
+            normal = normal_a if at < length / 2 else normal_b
+            for i, point in enumerate(ring):
+                on = project(point, normal)
+                ring[i] = plain[i] if on is None else point + weight * (on - point)
         rings.append(ring)
-    inner = [a - np.asarray(normal_a, float) * radius, b - np.asarray(normal_b, float) * radius]
+    inner = [a - normal_a * depth_a, b - normal_b * depth_b]
     n, k = SEGMENTS, len(rings)
     verts = np.concatenate(rings + [np.array(inner)])
     start, end = k * n, k * n + 1
@@ -510,18 +520,54 @@ def reinforcements(scene):
     return sorted((o for o in scene.objects if o.omfs.made_by == REINFORCE_TAG), key=lambda o: o.name)
 
 
-def surface_closest(obj):
-    """closest(world point) -> world point on the object's own mesh."""
+def own_bvh(obj):
+    """BVH of the object's own mesh, without its modifiers (its reinforcements already united would catch the
+    rays: obj.ray_cast works on the evaluated mesh). In the object's coordinates."""
+    mesh = obj.data
+    co = [v.co for v in mesh.vertices]
+    return BVHTree.FromPolygons(co, [tuple(p.vertices) for p in mesh.polygons])
+
+
+def surface_projector(obj, reach, tree=None):
+    """project(world point, unit normal) -> the point straight under it on the object's own surface along -normal
+    (looked for from `reach` mm above to `reach` below), on a face turned like `normal`; None elsewhere (past a
+    rim)."""
+    tree = tree or own_bvh(obj)
     to_local, to_world = obj.matrix_world.inverted(), obj.matrix_world
-    def closest(point):
-        ok, location, _normal, _index = obj.closest_point_on_mesh(to_local @ Vector(point))
-        return np.array(to_world @ location) if ok else np.asarray(point)
-    return closest
+    rot, rot_back = to_local.to_3x3(), to_world.to_3x3()
+    same = np.cos(np.radians(params.REINFORCE_SAME_FACE))
+    def project(point, normal):
+        n = Vector(normal)
+        start = Vector(point) + n * reach
+        location, face_normal, _index, _distance = tree.ray_cast(to_local @ start, (rot @ -n).normalized(), 2 * reach)
+        if location is None or (rot_back @ face_normal).normalized().dot(n) < same:
+            return None
+        return np.array(to_world @ location)
+    return project
+
+
+def thickness_under(obj, point, normal, far=50.0, tree=None):
+    """mm of object straight under a surface point (to its other side), `far` if it never comes out."""
+    tree = tree or own_bvh(obj)
+    to_local, to_world = obj.matrix_world.inverted(), obj.matrix_world
+    n = Vector(normal)
+    start = Vector(point) - n * 0.01
+    location, _face, _index, _distance = tree.ray_cast(to_local @ start, (to_local.to_3x3() @ -n).normalized(), far)
+    return (to_world @ location - start).length if location is not None else far
+
+
+def overhang(project, point, axis, normal, radius):
+    """Fraction of the tube's own circle at an end that is not over the clicked surface (past its rim)."""
+    v, w = basis(axis)
+    angles = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    ring = np.asarray(point) + radius * (np.outer(np.cos(angles), v) + np.outer(np.sin(angles), w))
+    return float(np.mean([project(p, normal) is None for p in ring]))
 
 
 def build_reinforcement(scene, part):
     """(Re)make one reinforcement from its stored points (in its object's coordinates). False if its object
-    is gone (the part is then removed)."""
+    is gone (the part is then removed); a warning (str) when the tube itself, at an end, is wider than the
+    clicked surface there (a click too close to a rim: the flare stays on the surface, the tube cannot)."""
     target = bpy.data.objects.get(part.get("omfs_target", ""))
     if target is None or target.name not in scene.objects:
         remove_part(part)
@@ -532,11 +578,22 @@ def build_reinforcement(scene, part):
     na, nb = (m[:3, :3] @ ends[i] for i in (2, 3))
     na, nb = na / np.linalg.norm(na), nb / np.linalg.norm(nb)
     p = scene.omfs_pins
-    verts, faces = reinforcement(a, b, na, nb, p.reinforce_diameter / 2, params.REINFORCE_FILLET, surface_closest(target))
+    radius = p.reinforce_diameter / 2
+    tree = own_bvh(target)
+    depths = [max(0.2, min(radius, params.REINFORCE_CAP_DEPTH * thickness_under(target, point, normal, tree=tree)))
+              for point, normal in ((a, na), (b, nb))]
+    project = surface_projector(target, radius + params.REINFORCE_FILLET + 1.0, tree)
+    verts, faces = reinforcement(a, b, na, nb, radius, params.REINFORCE_FILLET, project, *depths)
     make_part(part.name, verts, faces, part.users_collection[0])
     part.omfs.made_by = REINFORCE_TAG
     mod = boolean_on(target, part, 'UNION', 'EXACT')
     mod.use_self = True                       # the flared ends may fold a little onto themselves
+    axis = (b - a) / np.linalg.norm(b - a)
+    sides = [name for name, point, normal in (("début", a, na), ("fin", b, nb))
+             if overhang(project, point, axis, normal, radius) > 0.05]
+    if sides:
+        return (f"{part.name}: le tube (Ø {2 * radius:.0f} mm) dépasse le rebord au point de {' et de '.join(sides)}: "
+                "cliquez plus loin du bord, ou réduisez le diamètre")
     return True
 
 
@@ -553,7 +610,8 @@ def add_reinforcement(scene, target, a, b, normal_a, normal_b):
     part.omfs.made_by = REINFORCE_TAG
     part["omfs_target"] = target.name
     part["omfs_ends"] = [float(x) for x in np.concatenate(local)]
-    build_reinforcement(scene, part)
+    result = build_reinforcement(scene, part)
+    part["omfs_warning"] = result if isinstance(result, str) else ""
     return part
 
 
@@ -561,7 +619,12 @@ def build_all(scene):
     warnings = [w for kind in ('GUIDE', 'MODEL') for w in (build(scene, site) for site in sites(scene, kind)) if w]
     warnings.append(build_braces(scene))
     for part in reinforcements(scene):
-        build_reinforcement(scene, part)
+        result = build_reinforcement(scene, part)
+        if isinstance(result, str):
+            part["omfs_warning"] = result
+            warnings.append(result)
+        elif result:
+            part["omfs_warning"] = ""
     return "; ".join(w for w in warnings if w) or None
 
 
@@ -1187,7 +1250,10 @@ class OMFS_OT_add_reinforcement(ClickOperator, bpy.types.Operator):
             self.report({'WARNING'}, "Les deux points sont trop proches")
             return False
         part = add_reinforcement(context.scene, self.target, self.first[0], point, self.first[1], normal)
-        self.report({'INFO'}, f"{part.name} ajouté à {self.target.name}")
+        if part.get("omfs_warning"):
+            self.report({'WARNING'}, part["omfs_warning"])
+        else:
+            self.report({'INFO'}, f"{part.name} ajouté à {self.target.name}")
         self.first = None                         # another one can follow, until right-click
         return False
 

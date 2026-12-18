@@ -76,6 +76,8 @@ BONE_REST_GAP = 0.0             # mm left between the bone rest and the bone (0 
 BONE_REST_CUT_MARGIN = 1.0      # mm: the rest's whole footprint stays this far above the osteotomy plane (saw kerf)
 REINFORCE_DIAMETER = 8.0        # mm: "Renfort entre deux points", a tube clicked between two points of any object (surgeon 2026-12-17)
 REINFORCE_FILLET = 2.0          # mm: its ends flare out by this much and lie on the surface (a smooth join, like Meshmixer's Add Tube)
+REINFORCE_SAME_FACE = 60.0      # deg: the flare only lies on surface facing like the clicked one (never wraps round a rim)
+REINFORCE_CAP_DEPTH = 0.4       # the tube's end closes this fraction of the thickness under the click deep at most (never through a thin ramus)
 REINFORCE_RING_STEP = 0.25      # mm between the rings of the flared ends
 PIN_BRACE_DIAMETER = 4.0        # mm: the brace tying two neighbouring arms together (surgeon 2026-12-14), TO TEST (print)
 PIN_BRACE_AT = 0.5              # where the brace meets each arm: 0 = at the cap, 1 = at the pin's back

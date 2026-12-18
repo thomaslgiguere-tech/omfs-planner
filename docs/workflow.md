@@ -441,6 +441,12 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
     the join is tangent, without a rim (like Meshmixer's Add Tube). United to the object (Boolean, Exact solver);
     the points are kept in the object's coordinates (it can be moved), rebuilt with the diameter; several in a
     row, right-click to finish; X in the pin settings removes one.
+    Stays on the clicked surface (surgeon, 2026-12-17: it changed the lateral rim of both rami): the flare is
+    projected along the clicked surface's normal onto the object's own mesh (not its closest point, which lay
+    on the other side of a thin ramus), only onto faces turned like the clicked one (within 60°); past a rim a
+    vertex keeps the tube's radius. The end closes at most 40 % of the thickness under the click deep (it went
+    through a thin ramus at 4 mm). When the tube itself is wider than the surface left to a rim, a warning asks
+    to click farther from the edge or reduce the diameter.
   - Every part is a generated closed mesh under a Boolean modifier: settings rebuild all parts;
     nothing is cut until Appliquer. Each connection is an Empty "Pin n" at its stop, trash to remove.
     Dimensions in params.py (PIN_*), all TO TEST by printing. Case1: build 0.14 s, cap Boolean 0.6 s.

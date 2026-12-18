@@ -1369,8 +1369,11 @@ def draw_pins_settings(layout, context):
     col.prop(p, "reinforce_diameter")
     for part in pins.reinforcements(context.scene):
         row = col.row(align=True)
-        row.label(text=f"{part.name} → {part.get('omfs_target', '?')}", icon='MESH_CYLINDER')
+        row.alert = bool(part.get("omfs_warning"))
+        row.label(text=f"{part.name} → {part.get('omfs_target', '?')}", icon='ERROR' if row.alert else 'MESH_CYLINDER')
         row.operator("omfs.remove_reinforcement", text="", icon='X').part_name = part.name
+        if part.get("omfs_warning"):
+            draw_text(col, context, "Dépasse le rebord: cliquez plus loin du bord, ou réduisez le diamètre")
     col = layout.column(align=True)
     col.label(text="Appui osseux (largeur = Ø du bras)")
     for name in ("rest_thickness", "rest_gap"):
