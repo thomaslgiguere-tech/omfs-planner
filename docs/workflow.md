@@ -364,6 +364,11 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
   is protected: "Copie modifiable" makes a free copy; once the surgeon opens its padlock, the tools modify the
   object itself (2026-12-17: e.g. the "Seuil HU" solid, alone in the scene). Every object picker of the add-on
   offers any surface of the plan, whatever its role (only the helpers drawn in the view are left out).
+- "Zone visible (pinceau)" (surgeon, 2026-12-20), section 1: a brush that takes only the faces the surgeon sees:
+  a ray from the eye (or the orthographic view) towards each face under the brush must meet that face first, so
+  cracks, the floor of defects and the back of the bone are left out (Blender's "Front Faces Only" still takes a
+  crack's floor facing the viewer). One stroke = one new zone, on the painting copy as the other zone tools;
+  [ and ] change the brush size; right-click or Enter ends and shows the zones (Sculpt Mode).
 - Painting the zones (Mode création, section 1, surgeon's choice 2026-10-31): Face Sets, not the
   mask. Several zones at once (guide contact, cut window, sleeves, areas to avoid), sharp borders,
   kept with the working copy; pick a zone by clicking it, grow / shrink / isolate it, then extract it

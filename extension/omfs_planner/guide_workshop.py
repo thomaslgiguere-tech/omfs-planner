@@ -417,6 +417,14 @@ def zone_lasso(context):
     return None
 
 
+tool('ZONE_VISIBLE', "Zone visible (pinceau)", 'HIDE_OFF', 'ZONES',
+     "Glissez sur la surface: seules les faces que vous VOYEZ entrent dans la zone, celles qu'un rayon de votre "
+     "œil touche en premier. Les craques, le fond des défauts et l'arrière de l'os sont ignorés (la surface "
+     "devant les cache). Un trait = une nouvelle zone. [ et ] changent la taille; clic droit ou Entrée: terminer.",
+     "Aucun (Select (pinceau) prend aussi l'arrière et les creux)", "[ ] = taille",
+     operator="omfs.paint_visible_zone")(lambda c: None)
+
+
 @tool('ZONE_PICK', "Choisir la zone (clic)", 'EYEDROPPER', 'ZONES',
       "Cliquez une zone dans la vue: les boutons suivants (agrandir, isoler, extraire...) agiront sur "
       "elle. Par défaut, c'est la dernière zone peinte.",
@@ -1415,6 +1423,9 @@ class OMFS_GuideProperties(bpy.types.PropertyGroup):
                                                  "« Copie modifiable »")
     work_copy: bpy.props.PointerProperty(name="Surface peinte", type=bpy.types.Object)
     zone: bpy.props.IntProperty(name="Zone", min=0, description="Face set chosen by clic (0 = the last painted)")
+    visible_radius: bpy.props.IntProperty(
+        name="Taille du pinceau", default=params.VISIBLE_BRUSH_RADIUS, min=3, max=400, subtype='PIXEL',
+        description="Zone visible: rayon du pinceau à l'écran ([ et ] pendant le tracé)")
     sharp_angle: bpy.props.FloatProperty(
         name="Angle aigu", subtype='ANGLE', min=radians(1), max=radians(180),
         default=radians(params.SCULPT_SHARP_ANGLE),
@@ -1632,7 +1643,153 @@ class OMFS_OT_workshop_copy(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (OMFS_GuideProperties, OMFS_OT_workshop_copy, OMFS_OT_select_linked_flat, OMFS_OT_densify, OMFS_OT_pick_zone, OMFS_OT_mask_zone_click,
+# --- Zone of what is seen ("Zone visible") ----------------------------------------------------------
+
+def visible_faces(tree, to_local, origins, centres, faces, tolerance=0.05):
+    """Mask of the faces seen: a ray from its view origin (the eye, or the orthographic view plane) towards each
+    face's centre meets that face first. A crack's floor, the back of the bone or a face inside a defect is
+    hidden by the surface in front (surgeon, 2026-12-20). World origins and centres; `tree` in local coordinates."""
+    rot = to_local.to_3x3()
+    seen = np.zeros(len(faces), bool)
+    for k, (origin, centre, face) in enumerate(zip(origins, centres, faces)):
+        o, c = to_local @ Vector(origin), to_local @ Vector(centre)
+        direction = c - o
+        distance = direction.length
+        if distance < 1e-9:
+            continue
+        hit, _normal, index, travelled = tree.ray_cast(o, direction / distance, distance + 1.0)
+        seen[k] = hit is not None and (index == face or travelled >= distance - tolerance)
+    return seen
+
+
+def face_set_values(mesh):
+    """Face set of each face (created, all 1, when none was painted yet)."""
+    attribute = mesh.attributes.get(FACE_SETS)
+    if attribute is None:
+        attribute = mesh.attributes.new(FACE_SETS, 'INT', 'FACE')
+        attribute.data.foreach_set("value", np.ones(len(mesh.polygons), np.int32))
+    values = np.empty(len(mesh.polygons), np.int32)
+    attribute.data.foreach_get("value", values)
+    return values
+
+
+class OMFS_OT_paint_visible_zone(bpy.types.Operator):
+    """Peindre une zone avec seulement ce qui est vu: les craques et le fond des défauts sont ignorés"""
+    bl_idname = "omfs.paint_visible_zone"
+    bl_label = "Zone visible (pinceau)"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def invoke(self, context, event):
+        copy = paint_copy(context)
+        if copy is None:
+            self.report({'ERROR'}, "Choisissez la surface sur laquelle peindre (Peindre sur)")
+            return {'CANCELLED'}
+        source = context.scene.objects.get(copy.get("omfs_copy_of", ""))
+        if source is not None:
+            source.hide_set(True)                     # the copy is in its place, painted instead
+        copy.hide_set(False)
+        make_active(context, copy)
+        self.area = context.area if context.area and context.area.type == 'VIEW_3D' else next(
+            (a for a in context.screen.areas if a.type == 'VIEW_3D'), None)
+        if self.area is None:
+            return {'CANCELLED'}
+        self.region = next(r for r in self.area.regions if r.type == 'WINDOW')
+        self.rv3d = self.area.spaces.active.region_3d
+        mesh = copy.data
+        self.copy = copy
+        n = len(mesh.polygons)
+        local = np.empty(n * 3)
+        mesh.polygons.foreach_get("center", local)
+        m = np.array(copy.matrix_world)
+        self.centres = local.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+        self.values = face_set_values(mesh)
+        self.zone = int(self.values.max()) + 1
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        self.tree = BVHTree.FromBMesh(bm)
+        bm.free()
+        self.to_local = copy.matrix_world.inverted()
+        self.painting = False
+        self.mouse = (event.mouse_region_x, event.mouse_region_y)
+        self.draw = bpy.types.SpaceView3D.draw_handler_add(self.draw_brush, (), 'WINDOW', 'POST_PIXEL')
+        self.prompt(context)
+        context.window.cursor_modal_set('PAINT_BRUSH')
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def prompt(self, context):
+        r = props(context).visible_radius
+        self.area.header_text_set(f"Zone visible: glisser pour peindre ce que vous voyez   |   [ ] taille ({r} px)"
+                                  "   |   clic droit / Entrée: terminer")
+
+    def draw_brush(self):
+        import gpu
+        from gpu_extras.batch import batch_for_shader
+        r = props(bpy.context).visible_radius
+        angles = np.linspace(0, 2 * np.pi, 48)
+        points = [(self.mouse[0] + r * np.cos(a), self.mouse[1] + r * np.sin(a)) for a in angles]
+        shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+        batch = batch_for_shader(shader, 'LINE_STRIP', {"pos": points})
+        shader.uniform_float("color", (1.0, 0.6, 0.1, 0.9))
+        batch.draw(shader)
+
+    def paint(self, context):
+        from bpy_extras import view3d_utils
+        region, rv3d = self.region, self.rv3d
+        m = np.array(rv3d.perspective_matrix)
+        clip = self.centres @ m[:3, :3].T + m[:3, 3]
+        w = self.centres @ m[3, :3] + m[3, 3]
+        front = w > 1e-6
+        px = np.where(front, (clip[:, 0] / np.where(front, w, 1) + 1) / 2 * region.width, -1e9)
+        py = np.where(front, (clip[:, 1] / np.where(front, w, 1) + 1) / 2 * region.height, -1e9)
+        r = props(context).visible_radius
+        near = np.flatnonzero(((px - self.mouse[0]) ** 2 + (py - self.mouse[1]) ** 2 <= r * r)
+                              & (self.values != self.zone))
+        if not len(near):
+            return
+        origins = [view3d_utils.region_2d_to_origin_3d(region, rv3d, (px[i], py[i])) for i in near]
+        seen = visible_faces(self.tree, self.to_local, origins, self.centres[near], near)
+        self.values[near[seen]] = self.zone
+
+    def finish(self, context, keep=True):
+        bpy.types.SpaceView3D.draw_handler_remove(self.draw, 'WINDOW')
+        self.area.header_text_set(None)
+        context.window.cursor_modal_restore()
+        if keep and (self.values == self.zone).any():
+            self.copy.data.attributes[FACE_SETS].data.foreach_set("value", self.values)
+            self.copy.data.update()
+            props(context).zone = self.zone
+            if context.mode != 'SCULPT':                 # sculpt mode shows the zones in colour
+                bpy.ops.object.mode_set(mode='SCULPT')
+        self.area.tag_redraw()
+        return {'FINISHED'} if keep else {'CANCELLED'}
+
+    def modal(self, context, event):
+        if event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
+            self.mouse = (event.mouse_region_x, event.mouse_region_y)
+            if self.painting:
+                self.paint(context)
+            self.area.tag_redraw()
+            return {'RUNNING_MODAL'} if self.painting else {'PASS_THROUGH'}
+        if event.type == 'LEFTMOUSE':
+            self.painting = event.value == 'PRESS'
+            if self.painting:
+                self.paint(context)
+            return {'RUNNING_MODAL'}
+        if event.value == 'PRESS' and event.type in {'LEFT_BRACKET', 'RIGHT_BRACKET'}:
+            settings = props(context)
+            settings.visible_radius = max(3, int(settings.visible_radius * (0.8 if event.type == 'LEFT_BRACKET' else 1.25)))
+            self.prompt(context)
+            self.area.tag_redraw()
+            return {'RUNNING_MODAL'}
+        if event.value == 'PRESS' and event.type in {'RIGHTMOUSE', 'RET', 'NUMPAD_ENTER'}:
+            return self.finish(context)
+        if event.value == 'PRESS' and event.type == 'ESC':
+            return self.finish(context, keep=False)
+        return {'PASS_THROUGH'}                          # orbit, pan and zoom keep working
+
+
+classes = (OMFS_GuideProperties, OMFS_OT_workshop_copy, OMFS_OT_paint_visible_zone, OMFS_OT_select_linked_flat, OMFS_OT_densify, OMFS_OT_pick_zone, OMFS_OT_mask_zone_click,
            OMFS_OT_guide_tool)
 
 

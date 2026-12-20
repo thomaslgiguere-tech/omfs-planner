@@ -100,6 +100,30 @@ def glyphs(text):
     return xy, faces
 
 
+def surface_path(part, tree, start, end, normal, samples=64):
+    """The line drawn on the surface from one click to the other: (points, smoothed normals, length), world.
+    The straight segment between the clicks, each point brought onto the surface (straight down the first
+    click's normal, else the nearest surface point), so the text follows the part's curvature."""
+    to_local, to_world = part.matrix_world.inverted(), part.matrix_world
+    rot, rot_back = to_local.to_3x3(), to_world.to_3x3()
+    down = (rot @ -Vector(normal)).normalized()
+    points, normals = [], []
+    for t in np.linspace(0.0, 1.0, samples):
+        p = start.lerp(end, t)
+        hit, face_normal, _i, _d = tree.ray_cast(to_local @ (p + Vector(normal) * REACH), down, 2 * REACH)
+        if hit is None:
+            hit, face_normal, _i, _d = tree.find_nearest(to_local @ p)
+        points.append((to_world @ hit)[:])
+        normals.append((rot_back @ face_normal).normalized()[:])
+    points, normals = np.array(points), np.array(normals)
+    kernel = np.ones(7) / 7                       # smooth normals: the letters don't follow every bump
+    padded = np.pad(normals, ((3, 3), (0, 0)), mode='edge')
+    normals = np.stack([np.convolve(padded[:, i], kernel, mode='valid') for i in range(3)], axis=1)
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    length = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+    return points, normals, length
+
+
 def frame(start, end, normal):
     """Text axes: x from the first click to the second (along the surface), z out of the surface."""
     z = Vector(normal).normalized()
@@ -120,27 +144,39 @@ def build(label):
     if not faces:
         return "Texte vide"
     x, y, z = frame(t.start, t.end, t.normal)
-    length = (Vector(t.end) - Vector(t.start)).length
+    tree = surface_of(part)
+    path, normals, length = surface_path(part, tree, Vector(t.start), Vector(t.end), z)
     size = np.ptp(xy, axis=0)
     scale = min(length / size[0], t.height / size[1])
     t.letter_height = size[1] * scale
-    centre = (Vector(t.start) + Vector(t.end)) / 2
 
-    # Lay each letter vertex on the surface along -z (the part's own mesh, without the text).
-    tree = surface_of(part)
-    to_local = part.matrix_world.inverted()
-    down = (to_local.to_3x3() @ -z).normalized()
-    surface, missed = [], 0
+    # Each letter vertex: at its place along the line drawn on the surface, across it by its height in the
+    # letter, laid on the surface along the local normal (a label stuck on a curved part, not one plane
+    # projected along the first click's normal: on a curving plate the far letters were stretched, and the
+    # points that missed stayed in that plane as long bars, surgeon 2026-12-20).
+    arc = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))))
+    to_local, to_world = part.matrix_world.inverted(), part.matrix_world
+    rot = to_local.to_3x3()
+    surface, local_normals, missed = [], [], 0
     for u, v in xy * scale:
-        p = centre + x * u + y * v
-        hit = tree.ray_cast(to_local @ (p + z * REACH), down, 2 * REACH)[0]
+        at = length / 2 + u
+        point = np.array([np.interp(at, arc, path[:, i]) for i in range(3)])
+        normal = np.array([np.interp(at, arc, normals[:, i]) for i in range(3)])
+        normal /= np.linalg.norm(normal)
+        i = min(max(int(np.searchsorted(arc, at)), 1), len(path) - 1)
+        tangent = path[i] - path[i - 1]
+        tangent -= normal * tangent.dot(normal)
+        tangent /= np.linalg.norm(tangent)
+        across = np.cross(normal, tangent)
+        p = Vector(point + across * v)
+        n = Vector(normal)
+        hit, face_normal, _index, _distance = tree.ray_cast(to_local @ (p + n * REACH), (rot @ -n).normalized(), 2 * REACH)
         if hit is None:
             missed += 1
-            surface.append(p)
-        else:
-            surface.append(part.matrix_world @ hit)
-    surface = np.array([s[:] for s in surface])
-    z_ = np.array(z[:])
+            hit = tree.find_nearest(to_local @ p)[0]
+        surface.append((to_world @ hit)[:])
+        local_normals.append(normal)
+    surface, z_ = np.array(surface), np.array(local_normals)
     over = params.TEXT_OVERLAP
     if t.mode == 'ENGRAVE':
         outer, inner = surface + z_ * over, surface - z_ * t.depth

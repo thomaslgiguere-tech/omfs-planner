@@ -2717,6 +2717,32 @@ def test_splint_text_and_checks():
     bpy.ops.omfs.arch_curve_clear()
 
 
+
+def test_text_follows_a_curved_part():
+    """Text placed along a curving part (a cylinder, R 15 mm, a quarter turn) stays on its surface: every letter
+    point within the engraving depth of it, none left in the first click's plane (surgeon, 2026-12-20: on a
+    curving plate the far letters stretched and long bars appeared)."""
+    scene = bpy.context.scene
+    bpy.ops.mesh.primitive_cylinder_add(vertices=256, radius=15.0, depth=30.0, location=(0, 1100, 0),
+                                        rotation=(0, radians(90), 0))          # axis along x
+    part = bpy.context.active_object
+    part.name = "Plaque courbe"
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    settings = scene.omfs_text_next
+    settings.text, settings.height, settings.depth, settings.mode = "Plaque courbe 123", 3.0, 0.6, 'ENGRAVE'
+    start = Vector((0, 1100 + 15 * np.cos(radians(10)), 15 * np.sin(radians(10))))     # a quarter turn round x
+    end = Vector((0, 1100 + 15 * np.cos(radians(100)), 15 * np.sin(radians(100))))
+    start.x, end.x = -1.0, 1.0
+    normal = (start - Vector((start.x, 1100, 0))).normalized()
+    label, warning = text_labels.add_label(part, start, end, normal, settings)
+    assert warning is None, warning
+    co = np.array([tuple(v.co) for v in label.data.vertices])
+    r = np.hypot(co[:, 1] - 1100, co[:, 2])
+    assert r.min() > 15 - 0.6 - 0.05 and r.max() < 15 + params.TEXT_OVERLAP + 0.05, (r.min(), r.max())
+    text_labels.remove_label(label)
+    bpy.data.objects.remove(part)
+
+
 def test_universal_text():
     """The same text tool on any part (a guide, a model...), never on locked anatomy (unlocked: allowed)."""
     scene = bpy.context.scene
@@ -4154,6 +4180,34 @@ def test_point_pairs_any_numbers():
     for obj in registration.registration_points(plan, scan) + [scan]:
         bpy.data.objects.remove(obj)
 
+
+
+
+def test_visible_zone_ignores_hidden_faces():
+    """"Zone visible" (surgeon, 2026-12-20): seen from above, the top of a block is taken; a defect inside it
+    (a small closed pocket, like a crack in a CBCT bone) and the block's underside are not."""
+    bm = bmesh.new()
+    for size, offset in ((20.0, (0, 0, 0)), (4.0, (0, 0, 2))):           # the block, and a hidden pocket
+        made = bmesh.ops.create_cube(bm, size=size)
+        bmesh.ops.translate(bm, vec=offset, verts=made["verts"])
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=6, use_grid_fill=True)
+    tree = BVHTree.FromBMesh(bm)
+    bm.faces.ensure_lookup_table()
+    centres = np.array([tuple(f.calc_center_median()) for f in bm.faces])
+    normals = np.array([tuple(f.normal) for f in bm.faces])
+    big = np.abs(centres).max(axis=1) > 5                                    # the block's own faces
+    flat = np.abs(normals[:, 2]) > 0.9
+    faces = np.flatnonzero(flat)
+    origins = centres[faces] + np.array((0.0, 0.0, 100.0))                  # looking straight down
+    seen = guide_workshop.visible_faces(tree, Matrix.Identity(4), origins, centres[faces], faces)
+    top = faces[(centres[faces, 2] > 9) & big[faces]]
+    pocket = faces[~big[faces]]
+    bottom = faces[centres[faces, 2] < -9]
+    lookup = dict(zip(faces, seen))
+    assert all(lookup[f] for f in top), "the top of the block is seen"
+    assert not any(lookup[f] for f in pocket), "the hidden pocket is not"
+    assert not any(lookup[f] for f in bottom), "nor the underside"
+    bm.free()
 
 
 def test_creation_mode_any_object():
