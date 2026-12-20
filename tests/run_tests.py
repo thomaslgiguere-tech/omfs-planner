@@ -4281,6 +4281,31 @@ def test_creation_mode_any_object():
         bpy.data.objects.remove(obj)
 
 
+
+def test_drop_files_on_the_sidebar():
+    """Files dropped from the Finder on the sidebar (surgeon, 2026-12-20) go each into its Nouveau cas field by
+    kind; a CBCT mesh is not taken for an impression; the landmarks are placed at once."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    case.cbct = case.segmentation_file = case.upper_file = case.lower_file = case.skin_file = case.landmarks_file = ""
+    case.autofilled = ""
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        names = ["cas_probabilites.nrrd", "cas_peau.stl", "cas_reperes_ia.json", "UpperJaw_export.stl",
+                 "arcade_bas.ply", "Mandibule.stl", "notes.txt"]
+        for name in names:
+            (folder / name).write_text("{}" if name.endswith(".json") else "x")
+        result = bpy.ops.omfs.case_drop_files(directory=str(folder), files=[{"name": n} for n in names])
+        assert result == {'FINISHED'}
+        assert case.segmentation_file.endswith("cas_probabilites.nrrd") and case.skin_file.endswith("cas_peau.stl")
+        assert case.landmarks_file.endswith("cas_reperes_ia.json")
+        assert case.upper_file.endswith("UpperJaw_export.stl") and case.lower_file.endswith("arcade_bas.ply")
+        assert new_case.field_for(folder / "Mandibule.stl", case) is None, "a CBCT mesh is not an impression"
+        assert not case.cbct
+    case.segmentation_file = case.upper_file = case.lower_file = case.skin_file = case.landmarks_file = ""
+    case.autofilled, case.lm_status, case.lm_result = "", 'NONE', ""
+
+
 SKIPPED = set()
 
 failures = 0

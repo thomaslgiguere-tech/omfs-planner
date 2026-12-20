@@ -557,7 +557,9 @@ class OMFS_FH_volume(bpy.types.FileHandler):
 
     @classmethod
     def poll_drop(cls, context):
-        return context.area is not None and context.area.type == 'VIEW_3D'
+        # in the view itself: dropped on the sidebar, the file goes into a Nouveau cas field (new_case.drop)
+        return (context.area is not None and context.area.type == 'VIEW_3D'
+                and (context.region is None or context.region.type != 'UI'))
 
 
 # --- Corrections --------------------------------------------------------------------------------

@@ -385,6 +385,92 @@ def recognize_scene(context):
     return done, warnings
 
 
+def field_for(path, case):
+    """Which Nouveau cas field a file dropped from the Finder goes into, by its kind (None: not one of ours)."""
+    name = path.name.lower()
+    if is_segmentation(path):
+        return 'segmentation_file'
+    if name.endswith(".json"):
+        return 'landmarks_file'
+    if name.endswith((".stl", ".obj", ".ply")):
+        guess = roles.role_from_filename(path.name)
+        if guess == 'SKIN' or name.endswith(SKIN_SUFFIX):
+            return 'skin_file'
+        if guess in ('BONE', 'TEETH', 'NERVE', 'AIRWAY'):     # CBCT meshes: Import Case, not an impression
+            return None
+        for arch_id, words in ARCH_WORDS.items():
+            if any(word in name for word in words):
+                return 'upper_file' if arch_id == 'UPPER' else 'lower_file'
+        return next((f for f in ('upper_file', 'lower_file') if not getattr(case, f)), 'upper_file')
+    if name.endswith((".dcm", ".nrrd", ".nii", ".nii.gz", ".mha", ".mhd")):
+        return 'cbct'
+    return None
+
+
+def drop(case, paths):
+    """Files dropped on the sidebar, each into its field. Returns [(field, file name)] placed."""
+    placed = []
+    for path in sorted(paths, key=lambda p: field_for(p, case) != 'cbct'):   # the CBCT first: it prefills
+        field = field_for(path, case)
+        if field is None:
+            continue
+        setattr(case, field, str(path))
+        if field != 'cbct':                       # chosen by hand: no longer follows the CBCT
+            case.autofilled = ",".join(f for f in case.autofilled.split(",") if f and f != field)
+        placed.append((field, path.name))
+    return placed
+
+
+FIELD_LABELS = {'cbct': "CBCT", 'segmentation_file': "Segmentation", 'upper_file': "Empreinte du haut",
+                'lower_file': "Empreinte du bas", 'skin_file': "Peau", 'landmarks_file': "Repères"}
+
+
+class OMFS_OT_case_drop_files(bpy.types.Operator):
+    """Fichiers glissés du Finder sur la barre latérale: chacun va dans sa case de Nouveau cas selon son type
+    (segmentation, peau, repères, empreinte du haut ou du bas, CBCT); les repères sont placés aussitôt"""
+    bl_idname = "omfs.case_drop_files"
+    bl_label = "Ranger dans Nouveau cas"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE', 'HIDDEN'})
+    files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={'SKIP_SAVE', 'HIDDEN'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE', 'HIDDEN'})
+
+    def execute(self, context):
+        case = context.scene.omfs_case
+        if self.files and self.directory:
+            paths = [Path(self.directory) / f.name for f in self.files if f.name]
+        else:
+            paths = [Path(self.filepath)] if self.filepath else []
+        placed = drop(case, paths)
+        if not placed:
+            self.report({'WARNING'}, "Aucun fichier reconnu (segmentation, peau, repères, empreinte, CBCT)")
+            return {'CANCELLED'}
+        text = " ; ".join(f"{FIELD_LABELS[field]} ← {name}" for field, name in placed)
+        landmarks = clean(case.landmarks_file)
+        if any(field == 'landmarks_file' for field, _ in placed) and landmarks is not None and landmarks.exists():
+            placed_marks, warnings = place_landmarks_file(context.scene, landmarks)
+            text += f" ; {len(placed_marks)} repères placés"
+            if warnings:
+                self.report({'WARNING'}, text + " ; " + " ; ".join(warnings))
+                return {'FINISHED'}
+        self.report({'INFO'}, text)
+        return {'FINISHED'}
+
+
+class OMFS_FH_case(bpy.types.FileHandler):
+    """Drop onto the 3D view's sidebar (OMFS tab): the files fill the Nouveau cas fields."""
+    bl_idname = "OMFS_FH_case"
+    bl_label = "Nouveau cas (cases à droite)"
+    bl_import_operator = "omfs.case_drop_files"
+    bl_file_extensions = ".stl;.obj;.ply;.nrrd;.json;.dcm;.nii;.gz;.mha;.mhd"
+
+    @classmethod
+    def poll_drop(cls, context):
+        return (context.area is not None and context.area.type == 'VIEW_3D'
+                and context.region is not None and context.region.type == 'UI')
+
+
 class OMFS_OT_case_refresh(bpy.types.Operator):
     """Relire la scène et les champs, sans lancer d'IA : scans glissés dans la vue reconnus (rôle Scan, haut ou
     bas, dents et os pour Teeth Registration), scans, peau et repères des champs importés (repères placés en
@@ -1014,7 +1100,7 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     slices_message: bpy.props.StringProperty()
 
 
-classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_pick, OMFS_OT_case_refresh,
+classes = (OMFS_CaseProperties, OMFS_OT_new_case, OMFS_OT_case_import_scans, OMFS_OT_case_pick, OMFS_OT_case_refresh, OMFS_OT_case_drop_files, OMFS_FH_case,
            OMFS_OT_case_cancel, OMFS_OT_case_open_segmentation, OMFS_OT_case_arches)
 
 

@@ -50,6 +50,12 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
   "teeth"); the impressions (role **Empreinte**: optical intraoral impressions, never called "scan") become the
   upper (by name, else the higher) and lower, with their CBCT teeth and bone for Teeth Registration; scan, skin
   and landmark fields are imported; the segmentation opens if not imported yet; then units and view.
+- Drag and drop from the Finder (surgeon, 2026-12-20): files dropped anywhere on the 3D view's sidebar go each
+  into its Nouveau cas field by kind: _probabilites.nrrd / .seg.nrrd -> Segmentation, _peau.stl -> Peau, .json ->
+  Repères (placed at once), .stl / .obj / .ply -> Empreinte du haut or du bas (upper / haut / maxil, lower / bas /
+  mand in the name, else the first empty one; a CBCT mesh such as "Mandibule.stl" is left out), .dcm / .nii /
+  another .nrrd -> CBCT. Several files at once. (Dropping on a single field is not possible without Blender's own
+  browse button, removed for the sheets / folder buttons.) A .nrrd dropped on the view itself still opens it.
 - A landmarks JSON chosen with its button (Nouveau cas, or "Importer des repères (JSON)…" in Landmarks) is placed
   at once, orange, on the nearest bone; the surgeon corrects the ones he disagrees with (Redo). A file whose
   landmarks lie far from the bone (median > 15 mm) is flagged: another patient's file?
