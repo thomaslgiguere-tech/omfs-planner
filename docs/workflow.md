@@ -881,9 +881,18 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
      above), never a stored matrix.
   4. Checks after the snap: gap / overlap between distal and proximal segments at each BSSO, condyle displacement,
      cephalometry (SNB, ANB) and the intermediate splint (one jaw back at pre-op, autorotation).
-- Open questions for the surgeon: what the medium object is (the final splint itself, a lighter "occlusion
-  record" between the impressions, or the seated impressions as they are); whether the mandible may also be
-  adjusted by hand after the snap; which order (maxilla-first or mandible-first) by default.
+- Surgeon's answers (2026-12-20):
+  - Medium: his instinct is the final splint (natural, works, no extra object in the scene). Proposed and to
+    confirm: the relation is saved when the seating is validated (data on the upper impression, no new object),
+    the final splint is made from it; see the discussion in the conversation of 2026-12-20.
+  - No hand adjustment of the mandible after the snap: only by moving the Le Fort by hand. But the proximal
+    segments must be movable, rotating about an axis at the condyle.
+  - Default order: **mandible first**. Once both jaws are in their final position, the intermediate splint is
+    made between the operated mandible and the Le Fort brought back to its pre-op position (the mandible is not
+    touched). Before that, the mandible may be opened / closed about the condylar axis: its final position is
+    exact in 3D but lies on an arc (rotation at the condyles), so the intermediate splint can be made from many
+    positions along it; anatomically only a range of under ~30° is usable (no overlap between the arches, the
+    cusps not too far apart at the intermediate occlusion).
 
 ## Object creator: Splint / Chape
 
