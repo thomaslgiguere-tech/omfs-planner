@@ -892,7 +892,9 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
      (bony_segments.py, children of the Le Fort) are placed around it as the set-up has them.)*
   3. The button: the mandible distal segment and the lower teeth go to where their teeth meet the upper teeth in
      that relation, wherever the Le Fort now is; recomputed when the Le Fort moves (as in "placement by the teeth"
-     above), never a stored matrix.
+     above), never a stored matrix. *(done 2026-12-20: "Mandibule en occlusion sur le Le Fort" in "Mouvement du
+     Le Fort", mandible_snap.py: movement = Le Fort movement @ validated relation, redone after every Le Fort
+     movement, the mandible's handles locked; "Détacher" releases it)*
   4. Checks after the snap: gap / overlap between distal and proximal segments at each BSSO, condyle displacement,
      cephalometry (SNB, ANB) and the intermediate splint (one jaw back at pre-op, autorotation).
 - Surgeon's answers (2026-12-20):

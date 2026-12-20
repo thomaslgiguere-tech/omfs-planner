@@ -256,6 +256,9 @@ def remember(obj):
     return kept
 
 
+after_apply = []   # functions (scene, segment) called once a segment is placed
+
+
 def apply(scene, obj):
     """Place the segment from its six numbers."""
     props = obj.omfs_move
@@ -266,6 +269,8 @@ def apply(scene, obj):
     for item in props.followers:
         if item.obj is not None and item.obj.name in scene.objects:
             item.obj.matrix_world = w @ Matrix(item.preop)
+    for hook in after_apply:   # e.g. the mandible in occlusion follows the Le Fort (mandible_snap)
+        hook(scene, obj)
 
 
 # --- Followers -------------------------------------------------------------------------

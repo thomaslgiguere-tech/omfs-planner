@@ -171,11 +171,21 @@ class OMFS_PT_lefort_movement(bpy.types.Panel):
             col.label(text="Sagittal + : descend vers l'avant · cant + : gauche plus haut", icon='INFO')
         layout.prop(props, "show_labels", text="Étiquettes dans la vue")
 
-        box = layout.box()   # placeholder, to be designed with the surgeon
-        row = box.row()
-        row.enabled = False
-        row.prop(scene.omfs_lefort, "mmf_from_occlusion")
-        box.label(text="À venir : la mandibule suivra l'occlusion", icon='INFO')
+        box = layout.box()   # the maxillomandibular block: the mandible in the validated occlusion
+        box.label(text="Bloc maxillo-mandibulaire", icon='LINKED')
+        from . import mandible_snap
+        if scene.omfs_lefort.mmf_from_occlusion:
+            row = box.row(align=True)
+            row.label(text="Mandibule en occlusion : elle suit le Le Fort", icon='CHECKMARK')
+            row.operator("omfs.release_mandible", text="", icon='UNLINKED')
+        else:
+            why = mandible_snap.problem(scene)
+            row = box.row()
+            row.scale_y = 1.3
+            row.enabled = why is None
+            row.operator("omfs.snap_mandible", icon='SNAP_ON')
+            if why:
+                box.label(text=why, icon='INFO')
 
 
 class OMFS_PT_cephalometry(bpy.types.Panel):

@@ -148,9 +148,9 @@ class OMFS_LeFortSceneProperties(bpy.types.PropertyGroup):
                                        description="Dessiner le plan occlusal (milieu incisif + cuspides prémolaires) "
                                                    "là où le mouvement l'amène")
     mmf_from_occlusion: bpy.props.BoolProperty(
-        name="Générer le bloc maxillomandibulaire à partir de l'occlusion",
-        description="À venir : la mandibule (segment distal et dents du bas) suit le maxillaire dans l'occlusion "
-                    "planifiée")
+        name="Mandibule en occlusion",
+        description="La mandibule (segment distal et dents du bas) suit le Le Fort dans l'occlusion validée "
+                    "(mandible_snap.py)")
 
 
 classes = (OMFS_OT_lefort_prepare, OMFS_LeFortSceneProperties)

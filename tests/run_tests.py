@@ -1570,6 +1570,46 @@ def test_segmental_cut_candidates():
         bpy.data.objects.remove(obj)
 
 
+def test_mandible_snap():
+    """Mandibule en occlusion (surgeon, 2026-12-20): the BSSO distal segment and the lower teeth go where the
+    validated occlusion puts them on the Le Fort, follow it when it moves, and stop following once released."""
+    from omfs_planner import mandible_snap, occlusion_record
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)
+    for obj in [o for o in scene.objects if o.omfs.role == 'SEGMENT']:
+        obj.omfs.role = 'OTHER'
+    lefort = box_object("Snap Le Fort", 'SEGMENT', (0, -30, -40), (50, 40, 20))
+    lefort.omfs_move.preset = 'LEFORT'
+    mandible = box_object("Snap mandibule distale", 'SEGMENT', (0, -30, -89), (50, 40, 20))
+    mandible.omfs_move.preset = 'BSSO'
+    lower = box_object("Snap lower teeth", 'TEETH', (0, -30, -75), (40, 30, 10))        # roots 1 mm in the mandible
+    upper = box_object("Snap upper scan", 'SCAN', (0, -30, -56), (40, 30, 4))
+    scene.omfs_occlusion.upper = upper
+    ortho_movement.prepare(scene, lefort)
+    assert mandible_snap.problem(scene) is not None, "no validated occlusion yet"
+    relation = Matrix.Translation((0.0, -2.0, 1.0)) @ Matrix.Rotation(0.05, 4, 'X')
+    upper[occlusion_record.KEY] = {'segments': {}, 'lower': occlusion_record.flat(relation)}
+    assert mandible_snap.problem(scene) is None
+    assert bpy.ops.omfs.snap_mandible() == {'FINISHED'}
+    assert scene.omfs_lefort.mmf_from_occlusion and mandible.omfs_move.locked
+    assert {f.obj for f in mandible.omfs_move.followers} == {lower}, [f.obj.name for f in mandible.omfs_move.followers]
+
+    def close(a, b):
+        return max(abs(x - y) for r1, r2 in zip(a, b) for x, y in zip(r1, r2)) < 1e-4
+    assert close(movement.current_movement(mandible), relation), "Le Fort at 0: the mandible at the relation"
+    lefort.omfs_move.anterior, lefort.omfs_move.yaw = 4.0, radians(2)     # the Le Fort moved: the mandible follows
+    w = movement.world_movement(scene, lefort)
+    assert close(movement.current_movement(mandible), w @ relation)
+    assert close(lower.matrix_world @ Matrix(mandible.omfs_move.followers[0].preop).inverted(), w @ relation)
+    assert bpy.ops.omfs.release_mandible() == {'FINISHED'}
+    pose = mandible.matrix_world.copy()
+    lefort.omfs_move.anterior = 0.0
+    assert mandible.matrix_world == pose and not mandible.omfs_move.locked, "released: it stays"
+    scene.omfs_occlusion.upper = None
+    for obj in (lefort, mandible, lower, upper):
+        bpy.data.objects.remove(obj)
+
+
 def test_lefort_movement():
     """Mouvement du Le Fort: the maxilla and the upper teeth (and their scan) move as one block on the reference
     frame; points and occlusal plane followed live; the lower teeth stay."""
