@@ -882,9 +882,10 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
   4. Checks after the snap: gap / overlap between distal and proximal segments at each BSSO, condyle displacement,
      cephalometry (SNB, ANB) and the intermediate splint (one jaw back at pre-op, autorotation).
 - Surgeon's answers (2026-12-20):
-  - Medium: his instinct is the final splint (natural, works, no extra object in the scene). Proposed and to
-    confirm: the relation is saved when the seating is validated (data on the upper impression, no new object),
-    the final splint is made from it; see the discussion in the conversation of 2026-12-20.
+  - Medium (decided 2026-12-20): "Valider l'occlusion" at the end of the seating saves the upper / lower relation
+    as data on the upper impression (no new object, invisible like the pre-op poses); the snap uses it; the final
+    splint is made from it (the splint materialises the validated occlusion, it is not the source of the
+    computation: it is built from the occlusion and carries its clearance, holes, text...).
   - No hand adjustment of the mandible after the snap: only by moving the Le Fort by hand. But the proximal
     segments must be movable, rotating about an axis at the condyle.
   - Default order: **mandible first**. Once both jaws are in their final position, the intermediate splint is
