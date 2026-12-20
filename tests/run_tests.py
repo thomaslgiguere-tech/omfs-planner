@@ -1500,6 +1500,37 @@ def test_segmental_cut_candidates():
     front.matrix_world = Matrix.Translation((0, 0, 0.3)) @ front.matrix_world
     assert not occlusion_seating.map_is_current(scene), "a segment moved: the map is out of date"
 
+    # The set-up's cuts carried onto a Le Fort bone (surgeon, 2026-12-20): one closed bony piece per set-up segment,
+    # on the same side of the cuts as that segment's teeth, the kerf taken off; the Le Fort only hidden
+    from omfs_planner import bony_segments
+    zero = registration.vertex_coords(copy, world=False) @ np.array(movement.preop_matrix(scene, copy))[:3, :3].T \
+        + np.array(movement.preop_matrix(scene, copy))[:3, 3]
+    low_c, high_c = zero.min(axis=0), zero.max(axis=0)
+    bone = dense_box("Maxillaire distal (Le Fort I)", 'SEGMENT', tuple((low_c + high_c) / 2 + np.array((0, 0, 6))),
+                     tuple(high_c - low_c + np.array((4, 4, 6))))
+    bone.omfs_move.preset = 'LEFORT'
+    count = bone.data.vertices[:] and len(bone.data.vertices)
+    bony, problem = bony_segments.carry(scene)
+    assert problem is None and len(bony) == 3 and not bone.visible_get(), (problem, bony)
+    assert [o.name for o in bony] == ["Le Fort segment 1", "Le Fort segment 2", "Le Fort segment 3"]
+    total = 0.0
+    for piece in bony:
+        bm = bmesh.new()
+        bm.from_mesh(piece.data)
+        assert all(e.is_manifold for e in bm.edges), f"{piece.name} closed"
+        total += bm.calc_volume()
+        bm.free()
+        labels = occlusion_segments.point_labels(occlusion_segments.state(copy), occlusion_segments.picked_cuts(
+            copy, occlusion_segments.state(copy)), registration.vertex_coords(piece, world=True))[0]
+        mine = np.bincount(labels).argmax()                # the bone is at identity: world = position zero
+        assert mine + 1 == piece["omfs_setup_number"], (piece.name, mine)
+    whole = float(np.prod(high_c - low_c + np.array((4, 4, 6))))
+    assert 0.95 * whole < total < whole, (total, whole)              # the kerf taken off, nothing else
+    assert len(bone.data.vertices) == count, "the Le Fort's own mesh untouched"
+    bony_segments.remove(scene)
+    assert not bony_segments.pieces(scene) and bone.visible_get()
+    bpy.data.objects.remove(bone)
+
     occlusion_segments.unsplit(scene, copy)
     assert not occlusion_segments.segments_of(scene, copy) and copy.visible_get()
     scene.omfs_occlusion.upper = scene.omfs_occlusion.lower = None

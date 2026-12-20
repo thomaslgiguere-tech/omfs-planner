@@ -940,6 +940,14 @@ class OMFS_PT_occlusion(bpy.types.Panel):
             if seg.omfs_setup.last_turn >= 0:
                 sub.label(text=f"Dernière assise : rotation {seg.omfs_setup.last_turn:.1f}°", icon='BLANK1')
         box.operator("omfs.unsplit_segments", icon='LOOP_BACK')
+        from . import bony_segments
+        bony = bony_segments.pieces(context.scene)
+        row = box.row(align=True)
+        row.scale_y = 1.2
+        row.operator("omfs.carry_cuts_to_bone", icon='MOD_EXPLODE',
+                     text="Reporter les traits sur l'os du Le Fort" if not bony else "Refaire le report sur l'os")
+        if bony:
+            row.operator("omfs.remove_bony_segments", text="", icon='X')
 
     def draw_preposition(self, context, box, props):
         box.label(text="Préposition de l'arcade du haut", icon='ORIENTATION_GIMBAL')

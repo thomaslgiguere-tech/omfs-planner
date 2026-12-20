@@ -311,6 +311,7 @@ SEG_TANGENT_SPAN = 2.0        # mm either side over which the arch's direction i
 SEG_REACH_IN = 6.0            # mm: the cut crosses the arch to this far inside the crowns' middle, then turns to the midline
 SEG_WALL_ANGLE = 45.0         # degrees: a surface point facing within this of the arch's direction is a proximal wall
 SEG_ROOT_DEPTH = 3.0          # mm beyond the gum line where the CBCT root trunks still count
+BONY_GRID_STEP = 1.0          # mm: bony segments: grid of the cutters that follow the set-up's cut sheets
 SEG_NEIGHBOUR_OVERLAP = 0.1    # mm a seated segment may enter its neighbours (teeth cut at their contact slide on each other; surgeon 2026-12-20: 0.75 mm into the canine)
 SEG_NEIGHBOUR_REACH = 3.0      # mm: the points of a segment and its neighbour this close are checked against each other
 SEG_NEIGHBOUR_POINTS = 4000
