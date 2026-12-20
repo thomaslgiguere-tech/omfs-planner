@@ -786,6 +786,12 @@ class OMFS_PT_occlusion(bpy.types.Panel):
             self.draw_preposition(context, layout.box(), props)
         if occlusion_seating.arches_ready(context.scene):
             self.draw_seating(context, layout.box(), props)
+            from . import occlusion_record
+            row = layout.row(align=True)
+            row.scale_y = 1.3
+            done = occlusion_record.saved(context.scene) is not None
+            row.operator("omfs.validate_occlusion", icon='CHECKMARK' if done else 'PINNED',
+                         text="Occlusion validée : revalider" if done else "Valider l'occlusion")
 
     def draw_seating(self, context, box, props):
         scene = context.scene

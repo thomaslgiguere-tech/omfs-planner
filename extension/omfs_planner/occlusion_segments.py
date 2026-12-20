@@ -675,6 +675,7 @@ def split(scene, copy):
         seg = obj.omfs_setup
         seg.source, seg.number = copy, k + 1
         seg.preop = obj.matrix_world.copy()
+        obj["omfs_setup_zero"] = [v for row in Matrix.Translation(Vector(centre)) for v in row]   # at position zero
         objects.append((k, obj))
     by_label = dict(objects)
     # anterior segment(s): those holding the front of the arch (the incisors): the angulation kept at 100 %

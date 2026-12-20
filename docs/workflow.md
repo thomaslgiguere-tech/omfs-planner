@@ -886,7 +886,10 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
   1. A rotation about the condylar hinge axis for the mandible (distal segment, its teeth and impression), in
      degrees, with the incisor opening shown; the proximal segments follow it only in this pure rotation.
   2. The occlusion record: the upper / lower relation saved from the seating (or carried by the medium object),
-     kept relative to the upper teeth so it follows the Le Fort.
+     kept relative to the upper teeth so it follows the Le Fort. *(done 2026-12-20: "Valider l'occlusion",
+     occlusion_record.py: every relation taken relative to the anterior upper segment (mean of both halves when
+     the centrals are split), which stays at its pre-op place at Le Fort position 0; the bony segments
+     (bony_segments.py, children of the Le Fort) are placed around it as the set-up has them.)*
   3. The button: the mandible distal segment and the lower teeth go to where their teeth meet the upper teeth in
      that relation, wherever the Le Fort now is; recomputed when the Le Fort moves (as in "placement by the teeth"
      above), never a stored matrix.

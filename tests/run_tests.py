@@ -1527,6 +1527,38 @@ def test_segmental_cut_candidates():
     whole = float(np.prod(high_c - low_c + np.array((4, 4, 6))))
     assert 0.95 * whole < total < whole, (total, whole)              # the kerf taken off, nothing else
     assert len(bone.data.vertices) == count, "the Le Fort's own mesh untouched"
+
+    # "Valider l'occlusion" (surgeon, 2026-12-20): the set-up taken relative to the anterior segment; at Le Fort
+    # position 0 the anterior bony segment stays at its pre-op place, a posterior one is moved as in the set-up
+    from omfs_planner import occlusion_record
+    setup = occlusion_segments.segments_of(scene, copy)
+    whole = Matrix.Translation((1.0, 2.0, 3.0)) @ Matrix.Rotation(0.1, 4, 'Z')    # the whole set-up seated
+    extra = Matrix.Translation((0.5, 0.0, 0.0)) @ Matrix.Rotation(0.05, 4, 'X')   # one posterior segment's own
+    back = next(o for o in setup if not o.omfs_setup.anterior)
+    for o in setup:
+        zero_k = occlusion_record.unflat(list(o["omfs_setup_zero"]))
+        o.matrix_world = whole @ (extra if o is back else Matrix()) @ zero_k
+    record, problem = occlusion_record.validate(scene)
+    assert problem is None and occlusion_record.saved(scene) is not None, problem
+    for o in setup:
+        want = extra if o is back else Matrix()
+        got = record['segments'][o.omfs_setup.number]
+        assert max(abs(a - b) for r1, r2 in zip(got, want) for a, b in zip(r1, r2)) < 1e-4, (o.name, got)
+    assert bony_segments.place(scene) == 3
+    bpy.context.view_layer.update()
+    for piece in bony:
+        zero_k = occlusion_record.unflat(list(piece["omfs_bony_zero"]))
+        want = (extra if piece["omfs_setup_number"] == back.omfs_setup.number else Matrix()) @ zero_k
+        assert (piece.matrix_world.translation - want.translation).length < 1e-3, piece.name
+    before = [piece.matrix_world.translation.copy() for piece in bony]
+    bone.matrix_world = Matrix.Translation((0.0, 0.0, 5.0))                  # the Le Fort moved: its segments follow
+    bpy.context.view_layer.update()
+    for piece, was in zip(bony, before):
+        assert (piece.matrix_world.translation - was - Vector((0, 0, 5))).length < 1e-3, piece.name
+    bone.matrix_world = Matrix()
+    for o in setup:
+        o.matrix_world = Matrix(o.omfs_setup.preop)
+    del scene.omfs_occlusion.upper[occlusion_record.KEY]
     bony_segments.remove(scene)
     assert not bony_segments.pieces(scene) and bone.visible_get()
     bpy.data.objects.remove(bone)

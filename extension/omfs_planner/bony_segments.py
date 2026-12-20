@@ -191,16 +191,39 @@ def carry(scene):
             locking.set_locked(obj, False)
             made.setdefault(k, []).append(obj)
         source.hide_set(True)
-    for k, objects in made.items():                       # the teeth move with their bone
+    for k, objects in made.items():                       # the teeth move with their bone, the bone with the Le Fort
         bone_piece = next((o for o in objects if o.omfs.role == 'SEGMENT'), None)
         for obj in objects:
-            if obj is not bone_piece and bone_piece is not None:
+            parent = bone if obj is bone_piece else bone_piece
+            if parent is not None:
                 world = obj.matrix_world.copy()
-                obj.parent = bone_piece
+                obj.parent = parent
                 obj.matrix_world = world
+            if obj is not bone_piece:
                 locking.set_locked(obj, True)
     bony = sorted((o for objects in made.values() for o in objects if o.omfs.role == 'SEGMENT'), key=lambda o: o.name)
+    place(scene)
     return bony, None
+
+
+def place(scene):
+    """Each bony segment where the validated occlusion puts it around the anterior segment, at the Le Fort's
+    current movement (at Le Fort position 0 the anterior segment is at its pre-op place, the posterior ones are
+    already moved by the set-up). Returns how many were placed (0 without a validated occlusion)."""
+    from . import occlusion_record
+    record = occlusion_record.saved(scene)
+    bone = lefort(scene)
+    if record is None or bone is None:
+        return 0
+    move = bone.matrix_world @ movement.preop_matrix(scene, bone).inverted()
+    count = 0
+    for obj in pieces(scene):
+        relation = record['segments'].get(obj.get("omfs_setup_number"))
+        if obj.omfs.role != 'SEGMENT' or relation is None:
+            continue
+        obj.matrix_world = move @ relation @ occlusion_record.unflat(list(obj["omfs_bony_zero"]))
+        count += 1
+    return count
 
 
 def remove(scene):
