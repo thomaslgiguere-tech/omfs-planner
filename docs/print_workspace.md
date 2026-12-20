@@ -143,6 +143,13 @@ SLA support tree, island, pad; exposure / bottom layers; .sl1 and .goo formats.
   PrusaSlicer as a support blocker (drawn translucent on the part).
 - **Live supports**: 0.4 s after a part stops moving, PrusaSlicer runs in the background at preview
   resolution and the supports come back as a simplified mesh (about 2 s). Moving again cancels the run.
+  Off by default since 2026-12-20 ("Mise à jour automatique"): on a dense part the preview is millions of
+  triangles and orienting got slow (the supports were never recomputed while moving; drawing them and reading
+  their vertices for the volume check was the cost, the box is now cached per rotation).
+- **Supports under the part** (2026-12-20): PrusaSlicer places a part by the middle of its turned bounding box,
+  the part turns about its own origin (the middle of its box before turning); on an asymmetric part the support
+  preview showed beside it. The part is now sent where it is shown (that offset added) and the preview put back
+  by the same offset; the .goo matched the slicer already, it now also matches the plate shown in Blender.
 - **Base**: "Radeau" (surgeon, 2026-11-16): one rigid plate under every part, cured against the build plate,
   its top edge overhanging its foot (bevel) so a scraper slides under it; thickness, margin and bevel are
   settings. Or PrusaSlicer's pad per part, or none.

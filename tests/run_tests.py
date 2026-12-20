@@ -3418,6 +3418,45 @@ def test_print_test_piece_to_goo():
     remove_print_scene()
 
 
+
+def test_print_supports_under_an_asymmetric_part():
+    """Integration (PrusaSlicer installed): an asymmetric part, turned, gets its supports under itself, not beside
+    it (surgeon, 2026-12-20: PrusaSlicer centres a part on its turned box, the part turns about its own origin);
+    the support preview is off by default (it slowed orienting)."""
+    try:
+        print_scene.tools()
+    except print_chain.ToolMissing:
+        print("  (PrusaSlicer not installed: not tested)")
+        return
+    scene = bpy.context.scene
+    bm = bmesh.new()
+    for size, offset in (((30, 6, 4), (0, 0, 0)), ((6, 6, 24), (12, 0, 14))):   # an L: a bar, a tower at one end
+        made = bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.scale(bm, vec=size, verts=made["verts"])
+        bmesh.ops.translate(bm, vec=offset, verts=made["verts"])
+    mesh = bpy.data.meshes.new("L")
+    bm.to_mesh(mesh)
+    bm.free()
+    piece = bpy.data.objects.new("Pièce en L", mesh)
+    scene.collection.objects.link(piece)
+    piece.omfs.role = 'GUIDE'
+    piece.omfs_print.pick = True
+    bpy.ops.omfs.print_prepare()
+    plate = print_scene.print_scene()
+    assert plate.omfs_print.live is False, "support preview off by default"
+    part = next(p for p in print_scene.parts(plate) if p.omfs_print.source == piece.name)
+    part.rotation_euler = (radians(35), radians(25), 0.0)
+    plate.view_layers[0].update()
+    print_scene.update_supports_now(plate, part)
+    supports = part.omfs_print.supports
+    assert supports is not None and len(supports.data.vertices)
+    low, high = print_scene.world_box(part)
+    s_low, s_high = print_scene.world_box(supports)
+    assert (s_low[:2] > low[:2] - 2.5).all() and (s_high[:2] < high[:2] + 2.5).all(), (low, high, s_low, s_high)
+    remove_print_scene()
+    bpy.data.objects.remove(piece)
+
+
 def synthetic_segmentation(folder):
     """A small DentalSeg-like probabilities file (no patient data): a "mandible" bar with a piece of "maxilla"
     stuck to its end (the error seen on a real scan), a separate "vertebra" piece of mandible, and an axis order

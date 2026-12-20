@@ -77,7 +77,7 @@ class OMFS_PrintSettings(bpy.types.PropertyGroup):
                                   description="Profil de résine: hauteur de couche, expositions, soulèvement")
     supports: bpy.props.BoolProperty(name="Supports", default=True, update=_touch,
                                      description="Générer les supports (PrusaSlicer). Ils se recalculent seuls après chaque déplacement")
-    live: bpy.props.BoolProperty(name="Mise à jour automatique", default=True,
+    live: bpy.props.BoolProperty(name="Mise à jour automatique", default=params.PRINT_LIVE_DEFAULT,
                                  description="Recalculer les supports d'une pièce dès qu'elle a fini de bouger")
     density: bpy.props.IntProperty(name="Densité", default=params.PRINT_SUPPORT_DENSITY, min=30, max=300, subtype='PERCENTAGE',
                                    update=_touch, description="Densité relative des points de support")
@@ -374,12 +374,23 @@ def triangles_of(mesh):
     return tris.reshape(-1, 3)
 
 
+def turned_centre(part, turned=None):
+    """XY offset from the part's origin to the middle of its turned bounding box. PrusaSlicer places a part by
+    that middle; the part turns about its origin (the middle of its box before turning), so the two differ on
+    any asymmetric part (surgeon, 2026-12-20: supports shown beside the part)."""
+    turned = turned_vertices(part) if turned is None else turned
+    return (turned[:, :2].min(axis=0) + turned[:, :2].max(axis=0)) / 2
+
+
 def chain_part(scene, part):
-    """The part as print_chain wants it: turned as on the plate, with its blockers, at its place on the bed."""
+    """The part as print_chain wants it: turned as on the plate, with its blockers, exactly where it is shown
+    on the bed."""
     printer = printer_of(scene)
     blockers = [(turned_vertices(part, c.data), triangles_of(c.data)) for c in part.children if c.omfs_print.kind == 'BLOCKER']
-    bed = (part.location.x + printer["width"] / 2, part.location.y + printer["height"] / 2)
-    return print_chain.Part(part.name, turned_vertices(part), triangles_of(part.data), blockers, bed)
+    turned = turned_vertices(part)
+    offset = turned_centre(part, turned)
+    bed = (part.location.x + offset[0] + printer["width"] / 2, part.location.y + offset[1] + printer["height"] / 2)
+    return print_chain.Part(part.name, turned, triangles_of(part.data), blockers, bed)
 
 
 def base_height(scene, part):
@@ -429,7 +440,9 @@ def set_supports(scene, part, preview):
     mesh.update()
     mesh.validate()
     supports = new_object(scene, mesh.name, mesh, 'SUPPORTS', SUPPORT_COLOUR)
-    supports.location = (part.location.x, part.location.y, 0.0)
+    offset = turned_centre(part)                 # the preview is centred on the turned box, not on the origin
+    supports["omfs_offset"] = [float(offset[0]), float(offset[1])]
+    supports.location = (part.location.x + offset[0], part.location.y + offset[1], 0.0)
     part.omfs_print.supports = supports
     return supports
 
@@ -499,9 +512,12 @@ def tick_part(scene, part, now):
     props = part.omfs_print
     changed = False
     supports = props.supports
-    if supports is not None and (abs(supports.location.x - part.location.x) > 1e-5 or abs(supports.location.y - part.location.y) > 1e-5):
-        supports.location.x, supports.location.y = part.location.x, part.location.y
-        changed = True
+    if supports is not None:
+        dx, dy = supports.get("omfs_offset", (0.0, 0.0))
+        x, y = part.location.x + dx, part.location.y + dy
+        if abs(supports.location.x - x) > 1e-5 or abs(supports.location.y - y) > 1e-5:
+            supports.location.x, supports.location.y = x, y
+            changed = True
     current = signature(scene, part)
     seen = _changed.get(part.name)
     if seen is None or seen[0] != current:
@@ -537,12 +553,21 @@ def tick_part(scene, part, now):
     return changed
 
 
+_boxes = {}       # object name -> (key, box): the volume check runs several times a second
+
 def world_box(obj):
-    co = np.empty(len(obj.data.vertices) * 3)
-    obj.data.vertices.foreach_get("co", co)
+    """World bounding box from the vertices (exact on a turned part), cached until the object moves or changes:
+    reading a few million support vertices at every tick slowed every move (surgeon, 2026-12-20)."""
     m = np.array(obj.matrix_basis)     # print objects have no parent; matrix_world lags until the next redraw
-    co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
-    return co.min(axis=0), co.max(axis=0)
+    key = (len(obj.data.vertices), obj.data.as_pointer(), m[:3, :3].round(6).tobytes())   # dragging: only moves
+    cached = _boxes.get(obj.name)
+    if cached is None or cached[0] != key:
+        co = np.empty(len(obj.data.vertices) * 3)
+        obj.data.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3) @ m[:3, :3].T
+        cached = _boxes[obj.name] = (key, (co.min(axis=0), co.max(axis=0)))
+    low, high = cached[1]
+    return low + m[:3, 3], high + m[:3, 3]
 
 
 def check_volume(scene):

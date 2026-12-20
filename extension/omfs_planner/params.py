@@ -214,6 +214,7 @@ PRINT_SUPPORT_TIP = 0.4         # mm: diameter of a support tip where it touches
 PRINT_SUPPORT_PENETRATION = 0.2 # mm a support tip goes into the part (PrusaSlicer's default)
 PRINT_SUPPORT_PAD = True        # a pad (raft) under the supports
 PRINT_BEARING_DISTANCE = 0.5    # mm: faces of a part this close to the bone, teeth or scan it fits are bearing surfaces
+PRINT_LIVE_DEFAULT = False      # supports recomputed when a part stops moving: off by default, it slows orienting (surgeon 2026-12-20)
 PRINT_BLOCKER_HALF = 0.3        # mm each side of a bearing surface: the slab where no support may start
 PRINT_ISLAND_MIN_AREA = 1.0     # mm2: an unsupported island smaller than this on one layer is a rasterisation sliver
 PRINT_ISLAND_MIN_LAYERS = 5     # an island group counts when its volume exceeds that area over this many layers
