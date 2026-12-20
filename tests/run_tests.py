@@ -1432,6 +1432,8 @@ def test_segmental_cut_candidates():
     scene.omfs_occlusion.lower = lower
     props = scene.omfs_occlusion
     back = pieces[0]
+    for o in pieces[1:]:                             # the angulation hold alone: no neighbour in the way
+        o.hide_set(True)
     back.omfs_setup.hold = 100.0
     back.matrix_world = Matrix.Translation((0, 0, 0.4)) @ back.matrix_world @ Matrix.Rotation(radians(3), 4, 'X')
     _n, ok, turned, overlap = occlusion_segment_seat.seat_segment(scene, back)
@@ -1443,6 +1445,34 @@ def test_segmental_cut_candidates():
     back.omfs_setup.hold = 70.0
     _n, ok, turned, _overlap = occlusion_segment_seat.seat_segment(scene, back)
     assert 0.0 < turned < 3.0, turned
+    for o in pieces[1:]:
+        o.hide_set(False)
+
+    def neighbour_overlap(seg):
+        """Deepest overlap (mm) of a segment into its neighbours."""
+        worst = 0.0
+        co = registration.vertex_coords(seg, world=True)
+        for other in pieces:
+            if other != seg:
+                d = occlusion_seating.signed_distances(co, other, params.OCC_SEARCH_DISTANCE)[0]
+                d = d[~np.isnan(d)]
+                worst = max([worst] + ([-float(d.min())] if len(d) else []))
+        return worst
+
+    # pushed 1 mm into its neighbour and lifted (surgeon, 2026-12-20: drove into the canine): it seats on the lower
+    # arch without entering the neighbour beyond SEG_NEIGHBOUR_OVERLAP
+    for o in pieces:
+        o.matrix_world = Matrix(o.omfs_setup.preop)
+    back.omfs_setup.hold = 70.0
+    towards = (sum((pieces[1].matrix_world @ v.co for v in pieces[1].data.vertices), Vector()) / len(pieces[1].data.vertices)
+               - sum((back.matrix_world @ v.co for v in back.data.vertices), Vector()) / len(back.data.vertices))
+    towards.z = 0.0
+    back.matrix_world = Matrix.Translation(towards.normalized() * 1.0 + Vector((0, 0, 0.6))) @ back.matrix_world
+    assert neighbour_overlap(back) > 0.3, "the test starts inside the neighbour"
+    occlusion_segment_seat.seat_segment(scene, back)
+    assert neighbour_overlap(back) < params.SEG_NEIGHBOUR_OVERLAP + 0.05, neighbour_overlap(back)
+    low = min((back.matrix_world @ v.co).z for v in back.data.vertices)
+    assert low < -8.5 + 0.1, f"still seated on the lower arch ({low})"
 
     # "Selon la courbe": the anterior segment, lifted 1.5 mm and shifted, comes back to its neighbours' contacts
     front = pieces[1]
@@ -1456,6 +1486,7 @@ def test_segmental_cut_candidates():
     start = max(gaps())
     occlusion_segment_seat.seat_segment(scene, front, curve=True)
     assert max(gaps()) < 0.5 * start, (start, gaps())
+    assert neighbour_overlap(front) < params.SEG_NEIGHBOUR_OVERLAP + 0.05, "along the curve, never into a neighbour"
     low = min((front.matrix_world @ v.co).z for v in front.data.vertices)
     assert low < -8.5 + 0.05, "still in occlusion: the incisors touch"
 

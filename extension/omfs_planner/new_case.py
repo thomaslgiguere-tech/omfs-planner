@@ -299,7 +299,8 @@ def recognize_scans(scene):
                 roles.apply_role_color(obj)
                 locking.set_locked(obj, guess in roles.LOCKED_BY_DEFAULT)
     case = scene.omfs_case
-    scans = [o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'SCAN']
+    scans = [o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'SCAN'
+             and (not o.omfs.made_by or o in (case.upper, case.lower))]   # not the set-up's copies and segments
     arches = {}
     for obj in scans:
         arch_id = _arch_of(obj)

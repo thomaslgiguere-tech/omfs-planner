@@ -93,16 +93,33 @@ def border_polygons(mesh):
 _surfaces = {}
 
 
+def mesh_key(mesh):
+    """What identifies a mesh for the caches below: its name and size are not enough (a re-split set-up, or
+    another test, makes a "Segment 2" of the same size elsewhere: the old grid then gave false distances); its
+    address in memory and a few of its coordinates are added."""
+    n = len(mesh.vertices)
+    sample = tuple(round(c, 5) for i in (0, n // 2, n - 1) if n for c in mesh.vertices[i].co)
+    return (mesh.name, mesh.as_pointer(), n, len(mesh.polygons), sample)
+
+
+def remember(cache, key, value):
+    """Store in a cache, keeping only the most recent meshes (a distance grid is large)."""
+    cache[key] = value
+    while len(cache) > params.OCC_CACHE_SIZE:
+        cache.pop(next(iter(cache)))
+    return value
+
+
 def surface(obj):
     """(BVH in the object's local coordinates, border flag per triangle), built once per mesh."""
     mesh = obj.data
-    key = (mesh.name, len(mesh.vertices), len(mesh.polygons))
+    key = mesh_key(mesh)
     if key not in _surfaces:
         tris = registration.triangles(mesh)
         poly = np.empty(len(mesh.loop_triangles), dtype=np.int64)
         mesh.loop_triangles.foreach_get("polygon_index", poly)
         bvh = BVHTree.FromPolygons(registration.vertex_coords(obj, world=False).tolist(), tris.tolist())
-        _surfaces[key] = (bvh, border_polygons(mesh)[poly])
+        remember(_surfaces, key, (bvh, border_polygons(mesh)[poly]))
     return _surfaces[key]
 
 
@@ -169,7 +186,7 @@ def distance_grid(obj):
     searched point by point. In Blender terms: a signed distance field, what Mesh to Volume / Volume to
     Mesh use internally; Meshmixer has no equivalent."""
     mesh = obj.data
-    key = (mesh.name, len(mesh.vertices), len(mesh.polygons))
+    key = mesh_key(mesh)
     if key not in _grids:
         cell, reach = params.OCC_GRID_CELL, params.OCC_SEARCH_DISTANCE
         co = registration.vertex_coords(obj, world=False)
@@ -184,7 +201,7 @@ def distance_grid(obj):
                  np.full(shape + (3,), np.nan, dtype=np.float32))
         for grid, values in zip(grids, (d, normals, closest)):
             grid[nodes] = values
-        _grids[key] = grids + (origin, cell)
+        remember(_grids, key, grids + (origin, cell))
     return _grids[key]
 
 
@@ -245,12 +262,12 @@ _samples = {}
 
 def samples(obj):
     """A fixed random subset of the vertices (local coordinates), the same at every iteration."""
-    key = (obj.data.name, len(obj.data.vertices))
+    key = mesh_key(obj.data)
     if key not in _samples:
         co = registration.vertex_coords(obj, world=False)
         if len(co) > params.OCC_SAMPLES:
             co = co[np.random.default_rng(0).choice(len(co), params.OCC_SAMPLES, replace=False)]
-        _samples[key] = co
+        remember(_samples, key, co)
     return _samples[key]
 
 
@@ -412,7 +429,9 @@ def zone_ready(scene):
 # fixed side, point on the mobile side)]; the planes close the anterior zone of each side.
 # hold: None, or (stiffness, reference rotation 3 x 3 world): a rotational spring pulling the mobile block back to
 # the orientation the surgeon gave it (segmental seating, "Tenue de l'angulation").
-Seating = namedtuple("Seating", "fixed mobile block pairs fixed_plane mobile_plane hold", defaults=(None,))
+# obstacles: [(object, its local points near the mobile, the mobile's local points near it)]: other surfaces the
+# mobile block may touch but never enter (the neighbouring segments of a segmental set-up, surgeon 2026-12-20).
+Seating = namedtuple("Seating", "fixed mobile block pairs fixed_plane mobile_plane hold obstacles", defaults=(None, ()))
 
 
 def rotation_error(rotation, reference):
@@ -522,7 +541,10 @@ def spring_fade(scene, pairs, spring_share):
 # Where both arches are, for the test points: (mobile points, d1, c1, n1, fixed points, d2, c2, n2), world.
 # d1: mobile points against the fixed surface; d2: fixed points against the mobile surface. magnet1 / magnet2:
 # the points the magnet pulls (the samples); the others (every vertex near the contacts) only check the limits.
-Contacts = namedtuple("Contacts", "mobile_points d1 c1 n1 fixed_points d2 c2 n2 magnet1 magnet2")
+# obstacle: [(points, d, closest, normals, side)]: side +1, the mobile's points against an obstacle; -1, an
+# obstacle's points against the mobile (as d1 / d2 for the fixed arch).
+Contacts = namedtuple("Contacts", "mobile_points d1 c1 n1 fixed_points d2 c2 n2 magnet1 magnet2 obstacle",
+                      defaults=((),))
 
 
 def test_points(job, extra=None):
@@ -544,7 +566,13 @@ def measure(job, vertices, motion=None):
     d1, c1, n1 = signed_distances(mp, job.fixed, params.OCC_SEARCH_DISTANCE)
     fp = world_points(job.fixed, fixed_local)
     d2, c2, n2 = signed_distances(fp, job.mobile, params.OCC_SEARCH_DISTANCE, mobile)
-    return Contacts(mp, d1, c1, n1, fp, d2, c2, n2, magnet1, magnet2)
+    obstacle = []
+    for obj, obj_local, mobile_near in job.obstacles:
+        points = mobile_near @ mobile[:3, :3].T + mobile[:3, 3]
+        obstacle.append((points, *signed_distances(points, obj, params.OCC_SEARCH_DISTANCE), 1))
+        points = world_points(obj, obj_local)
+        obstacle.append((points, *signed_distances(points, job.mobile, params.OCC_SEARCH_DISTANCE, mobile), -1))
+    return Contacts(mp, d1, c1, n1, fp, d2, c2, n2, magnet1, magnet2, tuple(obstacle))
 
 
 def rigid_motion(x, centre):
@@ -607,6 +635,9 @@ def energy(job, guides, contacts, motion=None):
         gap = np.clip(np.nan_to_num(d[magnet], nan=reach), 0.0, reach)
         excess = np.clip(np.nan_to_num(-limit - d, nan=0.0), 0.0, None)
         total += guides.magnet_weight * float(gap @ gap) + params.OCC_LIMIT_STIFFNESS * float(excess @ excess)
+    for _points, d, _closest, _normals, _side in contacts.obstacle:     # never into a neighbour
+        excess = np.clip(np.nan_to_num(-params.SEG_NEIGHBOUR_OVERLAP - d, nan=0.0), 0.0, None)
+        total += params.OCC_LIMIT_STIFFNESS * float(excess @ excess)
     return total
 
 
@@ -635,9 +666,14 @@ def full_step(job, guides, contacts, centre, free):
         b.append(-np.sqrt(stiffness) * e)
     held1, rhs1 = held_points(rows1, c.d1, guides.limit1)
     held2, rhs2 = held_points(-rows2, c.d2, guides.limit2)
+    held, rhs = [held1, held2], [rhs1, rhs2]
+    for points, d, closest, normals, side in c.obstacle:
+        rows = rigid_rows(points, normals, centre) if side > 0 else -rigid_rows(closest, normals, centre)
+        h, r = held_points(rows, d, np.full(len(d), params.SEG_NEIGHBOUR_OVERLAP))
+        held.append(h)
+        rhs.append(r)
     free = np.eye(6) if free is None else free
-    x = free @ solve_step(np.vstack(a) @ free, np.concatenate(b), np.vstack((held1, held2)) @ free,
-                          np.concatenate((rhs1, rhs2)))
+    x = free @ solve_step(np.vstack(a) @ free, np.concatenate(b), np.vstack(held) @ free, np.concatenate(rhs))
     scale = min(1.0, params.OCC_MAX_STEP / max(np.linalg.norm(x[3:]), 1e-12),
                 np.radians(params.OCC_MAX_STEP) / max(np.linalg.norm(x[:3]), 1e-12))
     return x * scale   # rotation and translation together, so the motion keeps its direction

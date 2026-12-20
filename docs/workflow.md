@@ -833,8 +833,13 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
        after "Selon la courbe" (70 points within 0.1 mm of the lower arch, no overlap); its contact copies 2.5 /
        2.3 mm -> 2.2 / 1.6 mm from the neighbours': translation only at 100 %, while the two posterior segments
        went down unevenly (4.6 / 1.7 mm, the CBCT was taken slightly open): a little roll by hand (R) closes it.
-     - Not yet: seated segments as obstacles for the next one; the contact curve's length check; the overlap map
-       per segment.
+     - Neighbouring segments are obstacles (surgeon, 2026-12-20: segment 1 drove 0.75 mm into the canine of its
+       neighbour, the solver only knew the lower arch; "Selon la courbe" left a small overlap too): "Asseoir" and
+       "Selon la courbe" let a segment touch its neighbours, enter them by 0.1 mm at most (SEG_NEIGHBOUR_OVERLAP:
+       teeth cut at their contact slide on each other). A segment already inside a neighbour is first moved
+       straight out (translation along the neighbour's normals), then seated; the seating is started again while
+       it still moves (against neighbours a step can stop it early).
+     - Not yet: the contact curve's length check; the overlap map per segment.
   Roadmap to the end of the bimaxillary plan (surgeon, 2026-11-19, in order):
   1. Test the segmental seating on the patient and work on the occlusion function.
   2. Carry the interdental cuts of the set-up onto the Le Fort bone (bony segments, with a kerf this time),
