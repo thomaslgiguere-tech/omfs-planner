@@ -228,6 +228,7 @@ def place(scene):
 
 # --- Landmarks on the bony segments (surgeon, 2026-12-20) -------------------------------------
 
+WITH_LEFORT = ('ANS', 'A', 'PNS')   # skeletal midline points: exactly the Le Fort's movement, never a piece's own offset
 _nearest = {}   # (piece meshes, point) -> number of the closest segment
 
 
@@ -251,7 +252,11 @@ def nearest_number(objects, point):
 
 def landmark_movement(scene, bone, lm_id, point, w):
     """World movement of a maxillary landmark, w being the Le Fort's: the one of the bony segment it is on. The
-    upper incisor midline goes with the anterior segment (between its two halves when the centrals are split)."""
+    upper incisor midline goes with the anterior segment (between its two halves when the centrals are split).
+    ANS, A and PNS are not tied to a piece (surgeon, 2026-12-21): no displacement until the Le Fort moves, then its
+    movement alone."""
+    if lm_id in WITH_LEFORT:
+        return w
     objects = pieces(scene)
     bony = {o["omfs_setup_number"]: o for o in objects if o.omfs.role == 'SEGMENT' and o.parent == bone}
     if not bony:

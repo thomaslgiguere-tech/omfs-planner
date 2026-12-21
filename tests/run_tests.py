@@ -1561,7 +1561,7 @@ def test_segmental_cut_candidates():
     # landmarks go with the bony segment they are on (the incisor midline with the anterior one)
     from omfs_planner import cephalometry, cephalometry_table
     kept = {lm.name for lm in landmarks.all_landmarks(scene)}
-    old = {k: landmarks.find(scene, k).matrix_world.translation.copy() for k in ('UI', 'PNS') if landmarks.find(scene, k)}
+    old = {k: landmarks.find(scene, k).matrix_world.translation.copy() for k in ('UI', 'U6_L', 'PNS') if landmarks.find(scene, k)}
     reference_frame.build(scene, FRAME_POINTS)
     bpy.context.view_layer.update()
     assert not any(movement.is_bony_piece(o) for o in movement.segments(scene))
@@ -1570,8 +1570,9 @@ def test_segmental_cut_candidates():
     front_piece = next(o for o in bony if any(s.omfs_setup.anterior and s.omfs_setup.number == o["omfs_setup_number"]
                                               for s in setup))
     on = {'UI': occlusion_record.unflat(list(front_piece["omfs_bony_zero"])) @ front_piece.data.vertices[0].co,
-          'PNS': occlusion_record.unflat(list(back_piece["omfs_bony_zero"])) @ max(
+          'U6_L': occlusion_record.unflat(list(back_piece["omfs_bony_zero"])) @ max(
               back_piece.data.vertices, key=lambda v: abs(v.co.x)).co}
+    on['PNS'] = on['U6_L'].copy()          # on the same moved piece, yet it goes with the Le Fort alone (2026-12-21)
     for lm_id, co in on.items():
         landmarks.place(scene, lm_id, co)
     bpy.context.view_layer.update()
@@ -1585,10 +1586,13 @@ def test_segmental_cut_candidates():
         w = movement.world_movement(scene, bone)
         found = cephalometry.positions(scene)
         assert (found['UI'][1] - w @ on['UI']).length < 1e-3, "the incisor midline: as the Le Fort"
-        assert (found['PNS'][1] - w @ extra @ on['PNS']).length < 1e-3, "a posterior point: with its bony segment"
+        assert (found['U6_L'][1] - w @ extra @ on['U6_L']).length < 1e-3, "a posterior tooth: with its bony segment"
+        assert (found['PNS'][1] - on['PNS'] - (w @ on['PNS'] - on['PNS'])).length < 1e-3, "PNS: the Le Fort's movement"
+        if not advance:
+            assert (found['PNS'][1] - on['PNS']).length < 1e-4, "PNS: 0 until the Le Fort moves"
         bpy.context.view_layer.update()
         assert (back_piece.matrix_world @ occlusion_record.unflat(list(back_piece["omfs_bony_zero"])).inverted()
-                @ on['PNS'] - found['PNS'][1]).length < 1e-3, "the point stays on the bone shown"
+                @ on['U6_L'] - found['U6_L'][1]).length < 1e-3, "the point stays on the bone shown"
     movement.back_to_preop(scene, bone)
     for lm in [o for o in landmarks.all_landmarks(scene) if o.name not in kept]:
         bpy.data.objects.remove(lm)

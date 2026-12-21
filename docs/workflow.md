@@ -750,7 +750,9 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
     - Live table at the bottom right of the 3D view (surgeon, 2026-12-20; cephalometry_table.py): SNA, SNB, ANB,
       occlusal plane and cant, pre-op / planned / delta, redrawn during the drag. "Tableau dans la vue" hides it.
     - Once the Le Fort is cut into bony segments, each maxillary landmark goes with its segment (surgeon,
-      2026-12-20): the upper incisor midline with the anterior one, the others with the nearest. The movement
+      2026-12-20): the upper incisor midline with the anterior one, the teeth points with the nearest.
+      ANS, A and PNS are tied to no piece (surgeon, 2026-12-21): 0 mm until the Le Fort moves, then exactly its
+      movement. Occlusal plane and cant may differ at Le Fort 0 (the cusps follow the set-up): accepted. The movement
       handles stay those of the whole Le Fort, and of the block when the mandible is in occlusion.
     - To check with the surgeon: ProPlan's occlusal-plane reference (our 2.0-type values are against Frankfort).
   - Placeholder (inactive): "Générer le bloc maxillomandibulaire à partir de l'occlusion". To design with the
