@@ -24,6 +24,7 @@ sys.path[:0] = [str(REPO / "extension"), str(REPO / "tools")]
 import make_test_case  # noqa: E402
 import omfs_planner  # noqa: E402
 from mathutils import Euler, Matrix, Vector  # noqa: E402
+from mathutils.kdtree import KDTree
 from mathutils.bvhtree import BVHTree  # noqa: E402
 import bmesh  # noqa: E402
 from omfs_planner import locking  # noqa: E402
@@ -323,7 +324,7 @@ def test_fuse_cbct_crowns_onto_scan():
     assert bpy.ops.omfs.fuse_crowns(scan_name=scan.name) == {'FINISHED'}
     mesh = teeth.data
     assert mesh is not original and teeth.omfs_fusion.original is original, "CBCT mesh kept untouched"
-    assert crown_fusion.is_fused(teeth) and splint.is_scan(teeth), "splints / cap can use the fused teeth"
+    assert crown_fusion.is_fused(teeth) and splint.is_arch(teeth), "splints / cap can use the fused teeth"
     assert not scan.visible_get(), "scan set aside"
     kept = {tuple(v.co) for v in mesh.vertices}
     assert roots <= kept, "roots never move"
@@ -2671,8 +2672,8 @@ def test_arch_curve():
         bpy.data.objects.remove(obj)
 
 
-def tube_scan(name, z):
-    verts, tris = make_test_case.arch_tube(arch_radius=45, tube_radius=5, z=z)   # crown 10 mm wide, 16 high
+def tube_scan(name, z, segments=48):
+    verts, tris = make_test_case.arch_tube(arch_radius=45, tube_radius=5, z=z, segments=segments)   # crown 10 mm wide, 16 high
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(verts, [], tris)
     obj = bpy.data.objects.new(name, mesh)
@@ -2691,6 +2692,92 @@ def cover(scene, upper, lower, top=12.0, bottom=6.0, angles=(20, 90, 160)):
         for arch, z, side in ((upper, top, 'U'), (lower, bottom, 'L')):
             splint.add_coverage_point(scene, arch, Vector((50 * np.cos(u), 500 + 50 * np.sin(u), z)), side)
     bpy.context.view_layer.update()
+
+
+def test_splint_arch_sources():
+    """Splint and cap on any dental STL or on the plan's teeth, whole or cut into segments (surgeon, 2026-12-21)."""
+    from omfs_planner import bony_segments
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)
+    kept = {o.name for o in scene.objects}
+    renamed = [o for o in scene.objects if o.omfs.role == 'TEETH']
+    for obj in renamed:
+        obj.omfs.role = 'OTHER'
+    lower, upper = tube_scan("Arch bas", 0, 480), tube_scan("Arch haut", 18, 480)
+    lower.omfs.role, upper.omfs.role = 'OTHER', 'TEETH'
+    bpy.context.view_layer.update()
+    props = scene.omfs_splint
+    props.kind, props.upper, props.lower = 'FINAL', upper, lower
+    assert splint.arches(scene) == [upper, lower], "never a choice silently ignored"
+    cover(scene, upper, lower)
+    props.imprint = False
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+
+    def built():
+        blank = splint.build_blank(scene, bpy.context.evaluated_depsgraph_get())
+        assert not isinstance(blank, str), blank
+        return np.array([tuple(v.co) for v in blank.data.vertices])
+    props.imprint = True
+    whole = built()
+    upper.hide_set(True)
+    splint._trees.clear()
+    assert np.allclose(built(), whole, atol=1e-3), "a hidden arch is read too"
+
+    # the same upper teeth in two pieces: one arch, the same splint
+    pieces = []
+    for number, left in ((1, False), (2, True)):
+        mesh = upper.data.copy()
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median().x > 0) != left], context='FACES')
+        bm.to_mesh(mesh)
+        bm.free()
+        piece = bpy.data.objects.new(f"Arch haut segment {number}", mesh)
+        scene.collection.objects.link(piece)
+        piece.matrix_world = upper.matrix_world
+        piece.omfs.role, piece.omfs.made_by = 'TEETH', bony_segments.MADE_BY
+        pieces.append(piece)
+    bpy.context.view_layer.update()
+    assert bpy.ops.omfs.arch_from_scene(slot='upper', jaw='UPPER') == {'FINISHED'}
+    assert props.upper == pieces[0] and splint.upper_pieces(scene) == pieces
+    assert not splint.coverage_points(scene, 'U') and len(splint.other_points(scene)) == 3, "points stay on their arch"
+    bpy.ops.omfs.remove_splint_point(others=True)
+    assert not splint.other_points(scene) and len(splint.coverage_points(scene, 'L')) == 3
+    for a in (20, 90, 160):
+        u = radians(a)
+        splint.add_coverage_point(scene, pieces[int(a < 90)], Vector((50 * np.cos(u), 500 + 50 * np.sin(u), 12.0)), 'U')
+    cut = built()                                    # the vertices doubled along the cut shift the grid a little
+    tree = KDTree(len(cut))
+    for i, co in enumerate(cut):
+        tree.insert(co, i)
+    tree.balance()
+    gap, at = max((tree.find(co)[2], tuple(co)) for co in whole[::50])
+    print(f"cut arch: {gap:.3f} mm from the whole one, at {at}")
+    assert gap < 0.2, "a cut arch gives the same splint"
+    pieces[1].location.z += 1.0
+    bpy.context.view_layer.update()
+    assert splint.blank_stale(scene, splint.find_blank(scene)), "a moved segment asks for an update"
+
+    props.kind = 'CHAPE'
+    assert bpy.ops.omfs.arch_from_scene(slot='cap_arch', jaw='UPPER') == {'FINISHED'}
+    assert splint.arches(scene) == pieces
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "arcade.stl"
+        verts, tris = make_test_case.arch_tube(arch_radius=45, tube_radius=5, z=0)
+        make_test_case.write_stl(path, verts, tris)
+        assert bpy.ops.omfs.arch_from_file(filepath=str(path), slot='cap_arch') == {'FINISHED'}
+    assert props.cap_arch.name.startswith("arcade") and props.cap_arch.omfs.role == 'SCAN'
+    frame = reference_frame.find_frame(scene)
+    if frame is not None:                            # without a frame: raw CBCT teeth lie on the patient's axes
+        frame.omfs.role = 'OTHER'
+        props.cap_arch = pieces[0]
+        assert_close(splint.up_axis(scene), Vector((0, 0, 1)), "patient up")
+        frame.omfs.role = 'REFERENCE'
+    props.kind, props.upper, props.lower, props.cap_arch, props.imprint = 'FINAL', None, None, None, False
+    for obj in renamed:
+        obj.omfs.role = 'TEETH'
+    for obj in [o for o in scene.objects if o.name not in kept]:
+        bpy.data.objects.remove(obj)
 
 
 def test_splint_blank():

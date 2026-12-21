@@ -979,6 +979,24 @@ class OMFS_PT_splint(bpy.types.Panel):
     bl_region_type = 'UI'
     bl_category = "OMFS"
 
+    @staticmethod
+    def arch(col, scene, slot, label, pieces, jaw=None):
+        """One arch: any surface of the scene, a dental STL from the disk, or the plan's CBCT teeth."""
+        props = scene.omfs_splint
+        row = col.row(align=True)
+        row.prop(props, slot, text=label)
+        row.operator("omfs.arch_from_file", text="", icon='FILE_FOLDER').slot = slot
+        row = col.row(align=True)
+        for key, text in (('UPPER', "Dents du haut"), ('LOWER', "Dents du bas")):
+            if jaw in (None, key):
+                op = row.operator("omfs.arch_from_scene", text=f"{text} de la scène" if jaw else text, icon='OUTLINER_OB_MESH')
+                op.slot, op.jaw = slot, key
+        chosen = splint.is_arch(getattr(props, slot))
+        if pieces and (len(pieces) > 1 or not chosen):
+            what = f"{len(pieces)} segments" if len(pieces) > 1 else pieces[0].name
+            col.label(text=f"{label}: {what}" + ("" if chosen else " (assise)"), icon='LINKED')
+        col.separator()
+
     def draw(self, context):
         layout = self.layout
         scene = context.scene
@@ -986,18 +1004,21 @@ class OMFS_PT_splint(bpy.types.Panel):
         layout.row().prop(props, "kind", expand=True)
         col = layout.column(align=True)
         if props.kind == 'CHAPE':
-            col.prop(props, "cap_arch")
+            self.arch(col, scene, 'cap_arch', "Arcade", splint.cap_pieces(scene))
         else:
-            col.prop(props, "upper", text="Haut")
-            col.prop(props, "lower", text="Bas")
-            upper, lower = splint.upper_arch(scene), splint.lower_arch(scene)
-            if props.upper is None and upper is not None:
-                col.label(text=f"Haut: {upper.name} (assise)", icon='LINKED')
-            if props.lower is None and lower is not None:
-                col.label(text=f"Bas: {lower.name} (assise)", icon='LINKED')
-            hint = ("Arcade du haut déplacée, arcade du bas en préop." if props.kind == 'INTERMEDIATE'
-                    else "Les deux arcades en occlusion finale (Assise de l'occlusion).")
-            draw_text(layout, context, f"Placez d'abord les arcades: {hint} Trous permis aux points de contact.")
+            self.arch(col, scene, 'upper', "Haut", splint.upper_pieces(scene), 'UPPER')
+            self.arch(col, scene, 'lower', "Bas", splint.lower_pieces(scene), 'LOWER')
+            hint = ("mandibule opérée, arcade du haut en préop." if props.kind == 'INTERMEDIATE'
+                    else "les deux arcades en occlusion finale.")
+            draw_text(layout, context, f"Arcades d'abord en place: {hint} Trous permis aux points de contact.")
+        if any(splint.is_cbct(o) for o in splint.arches(scene)):
+            draw_text(layout, context, "Dents du CBCT: couronnes moins précises qu'une empreinte.")
+        if props.kind != 'CHAPE':
+            plan = [{o.omfs.role == 'TEETH' for o in pieces}
+                    for pieces in (splint.upper_pieces(scene), splint.lower_pieces(scene))]
+            if all(plan) and plan[0] != plan[1]:
+                draw_text(layout, context, "Une arcade vient du plan, l'autre d'une empreinte: vérifiez qu'elles sont "
+                                           "en place l'une par rapport à l'autre.")
 
         box = layout.box()
         if props.kind == 'CHAPE':
@@ -1031,6 +1052,11 @@ class OMFS_PT_splint(bpy.types.Panel):
                     row.operator("omfs.remove_splint_point", text="", icon='X').name = obj.name
             if splint.coverage_points(scene):
                 box.operator("omfs.remove_splint_point", text="Effacer tous les points", icon='TRASH').name = ""
+            others = splint.other_points(scene)
+            if others:
+                row = box.row(align=True)
+                row.label(text=f"{len(others)} sur d'autres arcades (ignorés)", icon='INFO')
+                row.operator("omfs.remove_splint_point", text="", icon='TRASH').others = True
             ready = bool(splint.coverage_points(scene, 'U')) and bool(splint.coverage_points(scene, 'L'))
 
         box = layout.box()

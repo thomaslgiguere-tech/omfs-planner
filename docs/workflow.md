@@ -929,6 +929,11 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
   positions, or a cap (chape) on one arch. Example the surgeon showed: "Teeth impression: up to
   brackets", "Buccal contour: thin".
 - Holes where the teeth touch are accepted (surgeon, 2026-10-31): no need to open the bite.
+- Arches (surgeon, 2026-12-21: "soit des STL dentaire ou les dents utilisées dans la scène"), the same for the final
+  splint, the intermediate splint and the chape *(done)*: any surface of the scene, a dental STL imported on the spot
+  (raw coordinates: it must already be in place), or the plan's CBCT teeth ("Dents du haut / du bas de la scène").
+  An arch cut into segments (upper teeth cut with the Le Fort, set-up segments) counts as one arch: all its pieces,
+  where they are now. Coverage points belong to the arch they were clicked on.
 - Method (chosen over extracting tooth zones, which follows undercuts and makes one shell per arch):
   a blank swept along an arch curve, then the tooth imprints by projection along the insertion axis
   (no undercuts by construction, open scans are fine), 0.10 mm clearance.

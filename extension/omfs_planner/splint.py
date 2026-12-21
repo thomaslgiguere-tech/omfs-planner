@@ -19,9 +19,14 @@ The arch curve is a Bezier curve object (role ARCH) whose points are the clicks,
 handles so the curve passes through every point. For a splint between two arches, each click is
 moved halfway between the upper and lower occlusal surfaces at that spot, so the curve runs
 through the middle of the bite. The scans are only read, never modified.
+
+An arch is any dental surface (surgeon, 2026-12-21: "soit des STL dentaire ou les dents utilisées dans la scène"):
+an impression or another STL, or the CBCT teeth of the plan. An arch cut into segments (the planned upper
+teeth, the set-up's segments) is read as all its pieces together, where each one is now.
 """
 
 import json
+from pathlib import Path
 
 import blf
 import bmesh
@@ -34,12 +39,13 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from . import crown_fusion, landmarks, locking, params, reference_frame, roles, text_labels
+from . import (bony_segments, crown_fusion, landmarks, locking, mesh_io, occlusion_segments, params, reference_frame, roles,
+               text_labels)
 
 COLLECTION = "Splint"
 CURVE_NAME = "Arch curve"
 KINDS = (
-    ('INTERMEDIATE', "Intermédiaire", "Gouttière entre l'arcade du haut déplacée et l'arcade du bas préop"),
+    ('INTERMEDIATE', "Intermédiaire", "Gouttière entre la mandibule opérée et l'arcade du haut en préop (mandibule d'abord)"),
     ('FINAL', "Finale", "Gouttière entre les deux arcades en occlusion finale"),
     ('CHAPE', "Chape", "Coiffe sur une seule arcade"),
 )
@@ -49,29 +55,78 @@ CENTRE_REACH = 15.0                    # mm: how far up / down to look for the o
 
 # --- Arches and axes --------------------------------------------------------------------
 
-def is_scan(obj):
-    """An arch a splint or a cap can be made on: an intraoral scan, or CBCT teeth whose crowns were
-    taken from the scan (crown_fusion: closed teeth, no gingiva)."""
-    return obj is not None and obj.type == 'MESH' and (obj.omfs.role == 'SCAN' or crown_fusion.is_fused(obj))
+def is_arch(obj):
+    """An arch a splint or a cap can be made on: any surface of the scene (impression, dental STL, CBCT teeth)."""
+    return obj is not None and roles.pickable(obj)
 
 
 def upper_arch(scene):
-    """The upper scan: chosen here, else the one chosen for the occlusion."""
+    """The upper arch: chosen here, else the one chosen for the occlusion."""
     chosen = scene.omfs_splint.upper
-    return chosen if is_scan(chosen) else (scene.omfs_occlusion.upper if is_scan(scene.omfs_occlusion.upper) else None)
+    return chosen if is_arch(chosen) else (scene.omfs_occlusion.upper if is_arch(scene.omfs_occlusion.upper) else None)
 
 
 def lower_arch(scene):
     chosen = scene.omfs_splint.lower
-    return chosen if is_scan(chosen) else (scene.omfs_occlusion.lower if is_scan(scene.omfs_occlusion.lower) else None)
+    return chosen if is_arch(chosen) else (scene.omfs_occlusion.lower if is_arch(scene.omfs_occlusion.lower) else None)
+
+
+def pieces_of(scene, obj):
+    """The objects an arch is made of: a piece of a split arch stands for all of them (the upper teeth cut with the
+    Le Fort's bony segments, or the segments of the occlusal set-up); anything else is whole."""
+    if obj.omfs.made_by == bony_segments.MADE_BY and obj.omfs.role == 'TEETH':
+        return [o for o in bony_segments.pieces(scene) if o.omfs.role == 'TEETH']
+    source = obj.omfs_setup.source if obj.omfs.made_by == occlusion_segments.SEGMENT_MADE_BY else obj
+    return occlusion_segments.segments_of(scene, source) or [obj]
+
+
+def upper_pieces(scene):
+    """The upper arch's objects. By default (nothing chosen here), the segments of the set-up once it is split."""
+    arch = upper_arch(scene)
+    if arch is None:
+        return []
+    if not is_arch(scene.omfs_splint.upper):
+        copy = occlusion_segments.setup_copy(scene, arch)
+        if copy is not None and occlusion_segments.segments_of(scene, copy):
+            arch = copy
+    return pieces_of(scene, arch)
+
+
+def lower_pieces(scene):
+    arch = lower_arch(scene)
+    return pieces_of(scene, arch) if arch is not None else []
+
+
+def cap_pieces(scene):
+    arch = scene.omfs_splint.cap_arch
+    return pieces_of(scene, arch) if is_arch(arch) else []
 
 
 def arches(scene):
     """The arch meshes the curve is drawn on: both arches for a splint, one for a cap."""
-    props = scene.omfs_splint
-    if props.kind == 'CHAPE':
-        return [o for o in (props.cap_arch,) if is_scan(o)]
-    return [o for o in (upper_arch(scene), lower_arch(scene)) if o is not None]
+    if scene.omfs_splint.kind == 'CHAPE':
+        return cap_pieces(scene)
+    return upper_pieces(scene) + lower_pieces(scene)
+
+
+def is_cbct(obj):
+    """CBCT teeth without the scan's crowns: their shape doesn't tell the crowns' side, but they lie on the patient's
+    axes. (The pieces of teeth cut with the Le Fort keep the crowns' mark.)"""
+    return obj.omfs.role == 'TEETH' and obj.data.attributes.get(crown_fusion.CROWN_ATTRIBUTE) is None
+
+
+JAW_WORDS = {'UPPER': ("haut", "upper", "maxil", "sup"), 'LOWER': ("bas", "lower", "mandib", "inf")}
+
+
+def scene_teeth(scene, jaw):
+    """The CBCT teeth of this jaw used in the plan (upper: a piece of them once cut with the Le Fort), or None."""
+    if jaw == 'UPPER':
+        cut = [o for o in bony_segments.pieces(scene) if o.omfs.role == 'TEETH']
+        whole = bony_segments.upper_teeth(scene)
+        if cut or whole is not None:
+            return cut[0] if cut else whole
+    return next((o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'TEETH'
+                 and any(w in o.name.lower() for w in JAW_WORDS[jaw])), None)
 
 
 def up_axis(scene):
@@ -80,21 +135,21 @@ def up_axis(scene):
     frame = reference_frame.find_frame(scene)
     if frame:
         return frame.matrix_world.col[2].xyz.normalized()
+    if any(is_cbct(o) for o in arches(scene)):
+        return Vector((0, 0, 1))
     return arch_up(scene) or Vector((0, 0, 1))
 
 
 _axes = {}
 
 
-def thinnest_axis(obj):
+def thinnest_axis(pieces):
     """World direction across which the arch is thinnest (the occlusal axis, either way), and the
-    arch's centre. Cached until the mesh or its placement changes."""
-    key = (obj.name, len(obj.data.vertices), tuple(round(x, 6) for row in obj.matrix_world for x in row))
+    arch's centre. Cached until a mesh or its placement changes."""
+    key = tuple((o.name, len(o.data.vertices), tuple(round(x, 6) for row in o.matrix_world for x in row)) for o in pieces)
     if key not in _axes:
-        co = np.empty(len(obj.data.vertices) * 3)
-        obj.data.vertices.foreach_get("co", co)
-        m = np.array(obj.matrix_world)
-        points = co.reshape(-1, 3)[::max(1, len(obj.data.vertices) // 20000)] @ m[:3, :3].T + m[:3, 3]
+        points = arch_vertices(pieces)
+        points = points[::max(1, len(points) // 20000)]
         centre = points.mean(0)
         _axes[key] = (np.linalg.svd(points - centre, full_matrices=False)[2][2], centre)
     return _axes[key]
@@ -132,12 +187,13 @@ def arch_up(scene):
     the upper; with one (a cap), its occlusal axis pointing at its teeth (the cap side)."""
     props = scene.omfs_splint
     if props.kind == 'CHAPE':
-        arch = props.cap_arch
-        if not is_scan(arch):
+        pieces = cap_pieces(scene)
+        if not pieces:
             return None
-        return Vector(towards_teeth(arch, thinnest_axis(arch)[0])).normalized()
-    upper, lower = upper_arch(scene), lower_arch(scene)
-    if upper is None or lower is None:
+        biggest = max(pieces, key=lambda o: len(o.data.vertices))
+        return Vector(towards_teeth(biggest, thinnest_axis(pieces)[0])).normalized()
+    upper, lower = upper_pieces(scene), lower_pieces(scene)
+    if not upper or not lower:
         return None
     (a, upper_centre), (b, lower_centre) = thinnest_axis(upper), thinnest_axis(lower)
     axis = a + (b if a @ b > 0 else -b)
@@ -148,19 +204,27 @@ def arch_up(scene):
 
 def ray_hit(obj, origin, direction, depsgraph):
     """First hit of a world-space ray on one object (world location), or None."""
+    if not obj.visible_get():       # a hidden object is not in the depsgraph: read from its mesh
+        t = first_hits(obj, [origin], direction, depsgraph)[0]
+        return origin + direction.normalized() * float(t) if np.isfinite(t) else None
     to_local = obj.matrix_world.inverted()
     hit, location, _normal, _index = obj.ray_cast(to_local @ origin, to_local.to_3x3() @ direction,
                                                   depsgraph=depsgraph)
     return obj.matrix_world @ location if hit else None
 
 
+def nearest_hit(pieces, origin, direction, depsgraph):
+    """First hit of a world-space ray on an arch, over all its pieces, or None."""
+    hits = [h for h in (ray_hit(o, origin, direction, depsgraph) for o in pieces) if h is not None]
+    return min(hits, key=lambda h: (h - origin).length) if hits else None
+
+
 def centre_between_arches(scene, point, depsgraph):
     """The point halfway between the lower arch's occlusal surface (seen from above) and the upper
     arch's (seen from below), on the vertical through the point. The point itself if either is missed."""
     up = up_axis(scene)
-    lower_scan, upper_scan = lower_arch(scene), upper_arch(scene)
-    lower = ray_hit(lower_scan, point + up * CENTRE_REACH, -up, depsgraph) if lower_scan else None
-    upper = ray_hit(upper_scan, point - up * CENTRE_REACH, up, depsgraph) if upper_scan else None
+    lower = nearest_hit(lower_pieces(scene), point + up * CENTRE_REACH, -up, depsgraph)
+    upper = nearest_hit(upper_pieces(scene), point - up * CENTRE_REACH, up, depsgraph)
     if lower is None or upper is None or (upper - lower).dot(up) < 0:
         return point
     return (lower + upper) / 2
@@ -255,16 +319,28 @@ POINT_TAG = "splint point"      # made_by of a coverage point (an Empty on its a
 POINT_SIZE = 0.6
 
 
+def all_points(scene):
+    return sorted((o for o in scene.objects if o.omfs.made_by == POINT_TAG), key=lambda o: int(o.omfs.landmark[5:]))
+
+
 def coverage_points(scene, side=None):
-    """Coverage points, 'U' (upper teeth) and 'L' (lower teeth), in the order placed."""
-    found = [o for o in scene.objects if o.omfs.made_by == POINT_TAG and (side is None or o.omfs.landmark[4] == side)]
-    return sorted(found, key=lambda o: int(o.omfs.landmark[5:]))
+    """Coverage points of the current arches, 'U' (upper teeth) and 'L' (lower teeth), in the order placed. A point
+    belongs to the arch it was clicked on: with other arches chosen it is left out (other_points)."""
+    own = {'U': upper_pieces(scene), 'L': lower_pieces(scene)}
+    return [o for o in all_points(scene) if o.parent in own[o.omfs.landmark[4]]
+            and (side is None or o.omfs.landmark[4] == side)]
+
+
+def other_points(scene):
+    """Points placed on arches that are not the ones chosen now."""
+    current = set(coverage_points(scene))
+    return [o for o in all_points(scene) if o not in current]
 
 
 def add_coverage_point(scene, arch, location, side):
     """A point on the buccal surface of an arch's teeth: the splint covers them up to there. It moves
     with its arch (child of the scan), never on its own."""
-    number = max((int(o.omfs.landmark[5:]) for o in coverage_points(scene)), default=0) + 1
+    number = max((int(o.omfs.landmark[5:]) for o in all_points(scene)), default=0) + 1
     obj = bpy.data.objects.new(f"Couverture {'haut' if side == 'U' else 'bas'} {number}", None)
     splint_collection(scene).objects.link(obj)
     obj.empty_display_type = 'SPHERE'
@@ -369,23 +445,23 @@ def auto_centreline(scene, step):
     tangents, buccal normals, length, depth above, depth below per station), or an error message.
     Seen along the insertion axis from the middle of the crowns, the crowns between the two surfaces are
     measured in sectors (median distance), smoothed: a round arch, from one end of the teeth to the other."""
-    upper, lower = upper_arch(scene), lower_arch(scene)
+    upper, lower = upper_pieces(scene), lower_pieces(scene)
     tops, bottoms = coverage_points(scene, 'U'), coverage_points(scene, 'L')
-    if upper is None or lower is None:
+    if not upper or not lower:
         return "Choisissez les deux arcades"
     if not tops or not bottoms:
         return "Placez au moins un point de couverture sur les dents du haut et un sur celles du bas"
     up = np.array(up_axis(scene))
     top_at = np.array([tuple(o.matrix_world.translation) for o in tops])
     bottom_at = np.array([tuple(o.matrix_world.translation) for o in bottoms])
-    key = (repr(np.round(top_at, 4).tolist()), repr(np.round(bottom_at, 4).tolist()), upper.name, lower.name,
-           repr([tuple(map(tuple, o.matrix_world)) for o in (upper, lower)]), step, tuple(np.round(up, 6)))
+    key = (repr(np.round(top_at, 4).tolist()), repr(np.round(bottom_at, 4).tolist()),
+           repr([(o.name, tuple(map(tuple, o.matrix_world))) for o in upper + lower]), step, tuple(np.round(up, 6)))
     if key in _auto:
         return _auto[key]
     hi, lo = (top_at @ up).max(), (bottom_at @ up).min()
     if hi <= lo:
         return "Les points du haut doivent être plus hauts que ceux du bas"
-    upper_verts, lower_verts = world_vertices(upper), world_vertices(lower)
+    upper_verts, lower_verts = arch_vertices(upper), arch_vertices(lower)
     verts = np.concatenate([upper_verts, lower_verts])
     h = verts @ up
     inside = (h > lo) & (h < hi)
@@ -508,6 +584,10 @@ def world_vertices(obj):
     return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
 
 
+def arch_vertices(pieces):
+    return np.concatenate([world_vertices(o) for o in pieces])
+
+
 def fill_gaps(values):
     """Stations where nothing was measured (a missing tooth) take their neighbours' values."""
     known = ~np.isnan(values)
@@ -531,7 +611,7 @@ def measure(scene, points, tangents, normals, up, depth_up, depth_low, step):
     splint will cover is measured (no palate, no gingiva below it)."""
     up = np.array(up)
     depth_up, depth_low = np.broadcast_to(depth_up, len(points)), np.broadcast_to(depth_low, len(points))
-    verts = np.concatenate([world_vertices(o) for o in arches(scene)])
+    verts = arch_vertices(arches(scene))
     heights = verts @ up
     band = (heights > (points @ up - depth_low).min()) & (heights < (points @ up + depth_up).max())
     verts = verts[band]
@@ -563,12 +643,11 @@ def measure(scene, points, tangents, normals, up, depth_up, depth_low, step):
 
 def cap_on_upper(scene):
     """A cap on the upper arch hangs under it: the arch (crowns, gingiva, palate) is above the curve."""
-    arch, curve = scene.omfs_splint.cap_arch, find_curve(scene)
-    points = curve_points(curve)
-    if not is_scan(arch) or not points:
+    pieces, points = cap_pieces(scene), curve_points(find_curve(scene))
+    if not pieces or not points:
         return False
     up = up_axis(scene)
-    centre = arch.matrix_world @ (sum((Vector(c) for c in arch.bound_box), Vector()) / 8)
+    centre = sum((o.matrix_world @ Vector(c) for o in pieces for c in o.bound_box), Vector()) / (8 * len(pieces))
     return centre.dot(up) > sum(p.dot(up) for p in points) / len(points)
 
 
@@ -594,17 +673,21 @@ _trees = {}                     # (object, mesh) name -> BVH tree in the object'
 
 
 def imprint_faces(scene):
-    """(arch, 'TOP' or 'BOTTOM'): which arch each face of the blank is pressed onto."""
-    props = scene.omfs_splint
-    if props.kind == 'CHAPE':
-        return [(props.cap_arch, 'TOP' if cap_on_upper(scene) else 'BOTTOM')] if is_scan(props.cap_arch) else []
-    return [(a, face) for a, face in ((upper_arch(scene), 'TOP'), (lower_arch(scene), 'BOTTOM')) if a is not None]
+    """(object, 'TOP' or 'BOTTOM'): what each face of the blank is pressed onto (every piece of a split arch)."""
+    if scene.omfs_splint.kind == 'CHAPE':
+        face = 'TOP' if cap_on_upper(scene) else 'BOTTOM'
+        return [(o, face) for o in cap_pieces(scene)]
+    return [(o, 'TOP') for o in upper_pieces(scene)] + [(o, 'BOTTOM') for o in lower_pieces(scene)]
 
 
 def tree_of(obj, depsgraph):
     key = (obj.name, obj.data.name, len(obj.data.vertices))
     if key not in _trees:
-        _trees[key] = BVHTree.FromObject(obj, depsgraph)
+        if obj.visible_get():
+            _trees[key] = BVHTree.FromObject(obj, depsgraph)
+        else:                       # hidden: not in the depsgraph
+            mesh = obj.data
+            _trees[key] = BVHTree.FromPolygons([v.co for v in mesh.vertices], [p.vertices for p in mesh.polygons])
     return _trees[key]
 
 
@@ -961,11 +1044,16 @@ def _on_wire_hole_diameter(props, context):
 class OMFS_SplintProperties(bpy.types.PropertyGroup):
     kind: bpy.props.EnumProperty(name="Type", items=KINDS, default='FINAL', update=_on_blank_param)
     upper: bpy.props.PointerProperty(name="Arcade du haut", type=bpy.types.Object,
-                                     poll=roles.poll_pickable, description="Scan de l'arcade du haut, ou ses dents CBCT aux couronnes du scan (par défaut: celle de l'assise de l'occlusion)")
+                                     poll=roles.poll_pickable,
+                                     description="Arcade du haut : empreinte, autre STL dentaire, ou dents CBCT du plan "
+                                                 "(par défaut : celle de l'assise)")
     lower: bpy.props.PointerProperty(name="Arcade du bas", type=bpy.types.Object,
-                                     poll=roles.poll_pickable, description="Scan de l'arcade du bas, ou ses dents CBCT aux couronnes du scan (par défaut: celle de l'assise de l'occlusion)")
+                                     poll=roles.poll_pickable,
+                                     description="Arcade du bas : empreinte, autre STL dentaire, ou dents CBCT du plan "
+                                                 "(par défaut : celle de l'assise)")
     cap_arch: bpy.props.PointerProperty(name="Arcade", type=bpy.types.Object, poll=roles.poll_pickable,
-                                        description="Scan de l'arcade que la chape recouvre, ou ses dents CBCT aux couronnes du scan")
+                                        description="Arcade que la chape recouvre : empreinte, autre STL dentaire, ou dents CBCT "
+                                                    "du plan")
     buccal_margin: bpy.props.FloatProperty(
         name="Vestibulaire", subtype='DISTANCE', default=params.SPLINT_BUCCAL_MARGIN, min=0.0, soft_max=10.0,
         step=10, update=_on_blank_param,
@@ -1028,15 +1116,80 @@ class OMFS_SplintProperties(bpy.types.PropertyGroup):
 
 
 def arch_under_mouse(context, region, mouse):
-    """(arch, side 'U' / 'L', world point) of the nearest of the two arches under the mouse, or None."""
+    """(object, side 'U' / 'L', world point) of the nearest of the two arches under the mouse, or None."""
     scene = context.scene
     origin = view3d_utils.region_2d_to_origin_3d(region, region.data, mouse)
     direction = view3d_utils.region_2d_to_vector_3d(region, region.data, mouse)
     depsgraph = context.evaluated_depsgraph_get()
     hits = [(arch, side, ray_hit(arch, origin, direction, depsgraph))
-            for arch, side in ((upper_arch(scene), 'U'), (lower_arch(scene), 'L')) if arch is not None]
+            for pieces, side in ((upper_pieces(scene), 'U'), (lower_pieces(scene), 'L'))
+            for arch in pieces if arch.visible_get()]
     hits = [h for h in hits if h[2] is not None]
     return min(hits, key=lambda h: (h[2] - origin).length) if hits else None
+
+
+SLOTS = (('upper', "Haut", ""), ('lower', "Bas", ""), ('cap_arch', "Chape", ""))
+
+
+class OMFS_OT_arch_from_file(bpy.types.Operator):
+    """Importer un STL dentaire (STL, OBJ ou PLY) comme arcade. Il garde les coordonnées de son fichier : il doit
+    déjà être à sa place par rapport à l'autre arcade"""
+    bl_idname = "omfs.arch_from_file"
+    bl_label = "Importer un STL dentaire"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH')
+    filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+    filter_glob: bpy.props.StringProperty(default="*.stl;*.obj;*.ply", options={'HIDDEN'})
+    slot: bpy.props.EnumProperty(items=SLOTS, options={'HIDDEN'})
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        path = Path(self.filepath)
+        if not path.is_file() or path.suffix.lower() not in mesh_io.IMPORTERS:
+            self.report({'ERROR'}, "Choisissez un fichier STL, OBJ ou PLY")
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        objects = [o for o in mesh_io.import_mesh(path) if o.type == 'MESH']
+        if not objects:
+            self.report({'ERROR'}, f"Aucune surface dans {path.name}")
+            return {'CANCELLED'}
+        for obj in objects:
+            obj.name = obj.data.name = path.stem
+            obj.omfs.role = 'SCAN'
+            roles.apply_role_color(obj)
+            obj.select_set(False)
+        arch = max(objects, key=lambda o: len(o.data.vertices))
+        setattr(context.scene.omfs_splint, self.slot, arch)
+        if len(objects) > 1:
+            self.report({'WARNING'}, f"{len(objects)} objets dans le fichier : {arch.name} (le plus gros) est l'arcade")
+        return {'FINISHED'}
+
+
+class OMFS_OT_arch_from_scene(bpy.types.Operator):
+    """Prendre les dents CBCT du plan, là où elles sont maintenant (les dents du haut coupées avec le Le Fort : tous
+    leurs segments)"""
+    bl_idname = "omfs.arch_from_scene"
+    bl_label = "Dents de la scène"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    slot: bpy.props.EnumProperty(items=SLOTS, options={'HIDDEN'})
+    jaw: bpy.props.EnumProperty(items=(('UPPER', "Haut", ""), ('LOWER', "Bas", "")), options={'HIDDEN'})
+
+    def execute(self, context):
+        teeth = scene_teeth(context.scene, self.jaw)
+        if teeth is None:
+            self.report({'ERROR'}, f"Aucunes dents {'du haut' if self.jaw == 'UPPER' else 'du bas'} dans la scène : "
+                                   "choisissez-les dans la liste")
+            return {'CANCELLED'}
+        setattr(context.scene.omfs_splint, self.slot, teeth)
+        for obj in pieces_of(context.scene, teeth):
+            obj.hide_set(False)
+        return {'FINISHED'}
 
 
 class OMFS_OT_splint_points(bpy.types.Operator):
@@ -1101,7 +1254,10 @@ class OMFS_OT_splint_points(bpy.types.Operator):
         under_mouse = landmarks.viewport_region_under_mouse(self.area, event)
         if event.type == 'MOUSEMOVE' and self.dragging is not None and under_mouse is not None:
             hit = arch_under_mouse(context, *under_mouse)
-            if hit is not None and hit[0] is self.dragging.parent:   # slides on its own arch
+            if hit is not None and hit[1] == self.dragging.omfs.landmark[4]:   # slides on its own arch
+                if hit[0] is not self.dragging.parent:                         # onto the next segment
+                    self.dragging.parent = hit[0]
+                    self.dragging.matrix_parent_inverse = hit[0].matrix_world.inverted()
                 self.dragging.matrix_world = Matrix.Translation(hit[2])
                 self.area.tag_redraw()
             return {'RUNNING_MODAL'}
@@ -1127,15 +1283,16 @@ class OMFS_OT_splint_points(bpy.types.Operator):
 
 
 class OMFS_OT_remove_splint_point(bpy.types.Operator):
-    """Remove this coverage point (empty name: all of them)"""
+    """Remove this coverage point (empty name: all of them, or those left on other arches)"""
     bl_idname = "omfs.remove_splint_point"
     bl_label = "Retirer le point"
     bl_options = {'REGISTER', 'UNDO'}
 
     name: bpy.props.StringProperty()
+    others: bpy.props.BoolProperty(options={'SKIP_SAVE'})
 
     def execute(self, context):
-        for obj in coverage_points(context.scene):
+        for obj in other_points(context.scene) if self.others else coverage_points(context.scene):
             if not self.name or obj.name == self.name:
                 bpy.data.objects.remove(obj)
         if find_blank(context.scene) is not None and coverage_points(context.scene):
@@ -1152,7 +1309,7 @@ class OMFS_OT_arch_curve_click(bpy.types.Operator):
 
     def invoke(self, context, event):
         if not arches(context.scene):
-            self.report({'ERROR'}, "Choisissez d'abord la ou les arcades (scans)")
+            self.report({'ERROR'}, "Choisissez d'abord la ou les arcades")
             return {'CANCELLED'}
         self.area = context.area if context.area and context.area.type == 'VIEW_3D' else next(
             (a for a in context.screen.areas if a.type == 'VIEW_3D'), None)
@@ -1215,6 +1372,7 @@ class OMFS_OT_build_blank(bpy.types.Operator):
         if isinstance(result, str):
             self.report({'ERROR'}, result)
             return {'CANCELLED'}
+        result.hide_set(False)
         return {'FINISHED'}
 
 
@@ -1373,7 +1531,8 @@ def _draw_numbers():
 
 _draw_handles = []
 
-classes = (OMFS_SplintProperties, OMFS_OT_splint_points, OMFS_OT_remove_splint_point, OMFS_OT_arch_curve_click, OMFS_OT_arch_curve_undo,
+classes = (OMFS_SplintProperties, OMFS_OT_arch_from_file, OMFS_OT_arch_from_scene,
+           OMFS_OT_splint_points, OMFS_OT_remove_splint_point, OMFS_OT_arch_curve_click, OMFS_OT_arch_curve_undo,
            OMFS_OT_arch_curve_clear, OMFS_OT_arch_curve_edit, OMFS_OT_build_blank, OMFS_OT_solidify_splint,
            OMFS_OT_show_blank, OMFS_OT_check_splint)
 
