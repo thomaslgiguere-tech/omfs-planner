@@ -1752,6 +1752,124 @@ def test_condylar_rotation():
         bpy.data.objects.remove(obj)
 
 
+def test_intermediate_splint():
+    """Splint intermédiaire (surgeon, 2026-12-20): the upper arch back at pre-op, the lower with the operated mandible,
+    opening included; first contact on the hinge arc; the plan untouched and given back as it was."""
+    from omfs_planner import condyle, intermediate, occlusion_record
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)       # x left, y posterior, z up
+    for obj in [o for o in scene.objects if o.omfs.role in ('SEGMENT', 'TEETH')]:
+        obj.omfs.role = 'OTHER'
+    kept = {o.name for o in scene.objects}
+
+    def grid(name, role, center, size):              # a box dense enough to measure a contact on
+        obj = box_object(name, role, center, size)
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=15, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        bm.to_mesh(obj.data)
+        bm.free()
+        return obj
+    lefort = box_object("Inter Le Fort", 'SEGMENT', (0, -30, -40), (50, 40, 20))
+    lefort.omfs_move.preset = 'LEFORT'
+    distal = box_object("Inter distale", 'SEGMENT', (0, -30, -89), (50, 40, 20))
+    distal.omfs_move.preset = 'BSSO'
+    right = box_object("Inter ramus droit", 'BONE', (-45, 55, -30), (8, 30, 60))
+    left = box_object("Inter ramus gauche", 'BONE', (45, 55, -30), (8, 30, 60))
+    for obj in (distal, right, left):
+        obj.omfs.made_by = "Ortho osteotomy: Mandibule"
+    upper_teeth = grid("Inter dents haut", 'TEETH', (0, -30, -54), (40, 30, 10))
+    lower_teeth = grid("Inter dents bas", 'TEETH', (0, -30, -65), (40, 30, 10))
+    upper = grid("Inter scan haut", 'SCAN', (0, -30, -54), (40, 30, 10))
+    lower = grid("Inter scan bas", 'SCAN', (0, -30, -65), (40, 30, 10))
+    stray = grid("Inter scan perdu", 'SCAN', (0, 300, 300), (40, 30, 10))
+    for key, co in {'HA_R': (-45, 65, 0), 'HA_L': (45, 65, 0), 'LI': (0, -45, -60)}.items():
+        old = landmarks.find(scene, key)
+        if old is not None:
+            bpy.data.objects.remove(old)
+        landmarks.place(scene, key, Vector(co))
+    bpy.context.view_layer.update()
+
+    def close(a, b, tol=1e-3):
+        return max(abs(x - y) for r1, r2 in zip(a, b) for x, y in zip(r1, r2)) < tol
+    props, tool = scene.omfs_intermediate, scene.omfs_splint
+    ortho_movement.prepare(scene, lefort)
+    assert intermediate.problem(scene) is not None, "the mandible has no planned position yet"
+    scene.omfs_occlusion.upper, scene.omfs_occlusion.lower = upper, lower
+    tool.upper = tool.lower = None
+    tool.kind = 'FINAL'
+    assert bpy.ops.omfs.condyle_prepare() == {'FINISHED'}
+    relation = Matrix.Translation((0.0, -2.0, 0.5))
+    upper[occlusion_record.KEY] = {'segments': {}, 'lower': occlusion_record.flat(relation)}
+    assert bpy.ops.omfs.snap_mandible() == {'FINISHED'}
+    lefort.omfs_move.anterior, lefort.omfs_move.up = 4.0, 3.0      # planned: impacted 3 mm, the mandible with it
+    plan = {o.name: o.matrix_world.copy() for o in (lefort, distal, right, left, upper_teeth, lower_teeth, upper, lower)}
+
+    # an impression never registered on the CBCT teeth is refused
+    assert intermediate.problem(scene) is None
+    props.upper = stray
+    assert "recalez" in intermediate.unregistered(scene)
+    props.upper = None
+    assert intermediate.unregistered(scene) is None
+
+    assert bpy.ops.omfs.intermediate_enter() == {'FINISHED'} and props.active
+    top, bottom = intermediate.arches(scene)
+    assert (tool.upper, tool.lower, tool.kind) == (top, bottom, 'INTERMEDIATE')
+    assert top.data == upper.data and bottom.data == lower.data, "same mesh data, nothing copied"
+    assert close(top.matrix_world, Matrix.Identity(4)), "the upper arch is at pre-op, not with the Le Fort"
+    planned = movement.current_movement(distal)
+    assert close(bottom.matrix_world, planned)
+    assert not any(o.visible_get() for o in (lefort, upper_teeth, lower_teeth, upper, lower)) and distal.visible_get()
+    assert locking.is_locked(top) and locking.is_locked(bottom)
+
+    # the impacted mandible overlaps the pre-op arch: open, then close on the first contact
+    assert bpy.ops.omfs.intermediate_measure() == {'FINISHED'}
+    assert props.overlapping and "Chevauchement" in intermediate.measured(scene)
+    scene.omfs_condyle.opening = radians(15)
+    turn = condyle.opening(scene)
+    assert close(bottom.matrix_world, turn @ planned), "the arch opens with the mandible"
+    assert intermediate.measured(scene) == "", "an old measurement is never shown"
+    assert bpy.ops.omfs.intermediate_contact() == {'FINISHED'}
+    contact = scene.omfs_condyle.opening
+    assert radians(0.5) < contact < radians(15), degrees(contact)
+    assert intermediate.contact(scene)[0] <= params.INTERMEDIATE_TOUCH
+    scene.omfs_condyle.opening = contact - radians(0.3)
+    assert intermediate.contact(scene)[0] > params.INTERMEDIATE_TOUCH, "closer overlaps"
+    scene.omfs_condyle.opening = contact
+    splint.add_coverage_point(scene, top, Vector((0, -45, -55)), 'U')
+    point = splint.all_points(scene)[-1]
+
+    # back to the plan: everything as it was; opened again: as it was left, on the plan of the day
+    assert bpy.ops.omfs.intermediate_leave() == {'FINISHED'} and not props.active
+    assert abs(scene.omfs_condyle.opening) < 1e-6
+    for name, was in plan.items():
+        assert close(bpy.data.objects[name].matrix_world, was), name
+    assert all(o.visible_get() for o in (lefort, upper_teeth, lower_teeth, upper, lower))
+    assert not any(o.visible_get() for o in (top, bottom, point))
+    assert tool.upper is None and tool.lower is None and tool.kind == 'FINAL'
+    lefort.omfs_move.anterior = 5.0
+    assert bpy.ops.omfs.intermediate_enter() == {'FINISHED'}
+    assert intermediate.arches(scene) == (top, bottom) and point.parent == top and point.visible_get()
+    assert abs(scene.omfs_condyle.opening - contact) < 1e-6
+    assert close(bottom.matrix_world, movement.current_movement(distal)) and close(top.matrix_world, Matrix.Identity(4))
+
+    # the other source, live
+    teeth = {'UPPER': upper_teeth, 'LOWER': lower_teeth}
+    find, intermediate.cbct_teeth = intermediate.cbct_teeth, lambda _scene, jaw: teeth[jaw]
+    props.source = 'TEETH'
+    assert (top.data, bottom.data) == (upper_teeth.data, lower_teeth.data)
+    assert close(bottom.matrix_world, movement.current_movement(distal))
+    props.source = 'SCANS'
+    intermediate.cbct_teeth = find
+    assert bpy.ops.omfs.intermediate_leave() == {'FINISHED'}
+
+    scene.omfs_lefort.mmf_from_occlusion = scene.omfs_condyle.has_axis = props.has_opening = False
+    scene.omfs_occlusion.upper = scene.omfs_occlusion.lower = scene.omfs_movement.segment = None
+    for obj in [o for o in scene.objects if o.name not in kept]:
+        bpy.data.objects.remove(obj)
+
+
 def test_lefort_movement():
     """Mouvement du Le Fort: the maxilla and the upper teeth (and their scan) move as one block on the reference
     frame; points and occlusal plane followed live; the lower teeth stay."""

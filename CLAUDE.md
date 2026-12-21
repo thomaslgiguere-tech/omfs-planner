@@ -91,8 +91,11 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   cephalometry_table.py      the same angles (+ cant) as a live table at the bottom right of the view
   condyle.py                 condylar rotation: the mandible opened / closed about the hinge axis (HA_R - HA_L) on top of
                              its planned position (0° = the plan), each proximal segment turned about its condyle
-  ortho_ui.py                "Ostéotomies orthognathiques", "Mouvement du Le Fort", "Rotation condylienne" and
-                             "Céphalométrie du plan" panels
+  intermediate.py            intermediate splint, mandible first: two locked arches of its own (shared mesh data), upper at
+                             pre-op, lower with the operated mandible (opening live); first contact on the hinge arc,
+                             gap / overlap; splint.py works on them; "Retour au plan" gives everything back
+  ortho_ui.py                "Ostéotomies orthognathiques", "Mouvement du Le Fort", "Rotation condylienne",
+                             "Splint intermédiaire" and "Céphalométrie du plan" panels
   volume_scene.py            Segmentation workspace: a DentalSeg .nrrd (drag and drop) -> one live surface per
                              structure (threshold, pieces, smoothing), pieces given to another structure or
                              deleted (voxel flood fill), then imported into the plan with their roles; Hounsfield mode:

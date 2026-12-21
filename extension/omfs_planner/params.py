@@ -301,6 +301,15 @@ HINGE_MIN, HINGE_MAX = -15.0, 30.0             # degrees of opening; past ~30° 
 HINGE_AXIS_PAST = 15.0                           # mm drawn past each condyle
 HINGE_AXIS_COLOUR = (1.0, 0.6, 0.1, 1.0)         # orange
 
+# Intermediate splint (intermediate.py): operated mandible against the pre-op upper arch
+INTERMEDIATE_STEP = 0.5                          # degrees between the trials of "Fermer au premier contact"
+INTERMEDIATE_TOUCH = 0.05                        # mm of overlap counted as a contact
+INTERMEDIATE_FIT_SAMPLES = 2000                  # impression vertices looked up on the CBCT teeth
+INTERMEDIATE_FIT_REACH = 1.0                     # mm: this close = on the teeth
+INTERMEDIATE_FIT_MIN = 0.10                      # share on the teeth below which the impression is not registered
+INTERMEDIATE_COLOURS = ((0.95, 0.90, 0.75, 1.0), (0.70, 0.85, 0.95, 1.0))      # upper, lower arch
+INTERMEDIATE_GHOST_COLOUR = (0.75, 0.75, 0.75, 0.25)
+
 # Segmental seating: choosing the cuts of the upper arch (occlusion_segments.py)
 SEG_MIDLINE_SEARCH = 2.0      # mm searched either side of the midline for the contact between the centrals
 SEG_STEP = 0.25               # mm between the arch curve's stations

@@ -922,6 +922,12 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
     exact in 3D but lies on an arc (rotation at the condyles), so the intermediate splint can be made from many
     positions along it; anatomically only a range of under ~30° is usable (no overlap between the arches, the
     cusps not too far apart at the intermediate occlusion).
+    *(done 2026-12-21: "Splint intermédiaire", intermediate.py. "Préparer" shows the whole upper arch at pre-op
+    and the lower arch on the operated mandible, from the impressions, another dental STL or the plan's teeth;
+    the opening slider, "Fermer au premier contact" (closes from the maximum opening to the first tooth contact)
+    and "Mesurer l'écart"; then the splint tool as usual; "Retour au plan" gives the plan back as it was. An
+    impression that is not on the CBCT teeth is refused. Maxilla first and the grooves at the segmental
+    osteotomy lines are not made yet.)*
 
 ## Object creator: Splint / Chape
 

@@ -577,11 +577,15 @@ def stations(obj, depsgraph, step, up):
     return points, tangents, normals, length
 
 
-def world_vertices(obj):
+def local_vertices(obj):
     co = np.empty(len(obj.data.vertices) * 3)
     obj.data.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3)
+
+
+def world_vertices(obj):
     m = np.array(obj.matrix_world)
-    return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    return local_vertices(obj) @ m[:3, :3].T + m[:3, 3]
 
 
 def arch_vertices(pieces):
@@ -1142,6 +1146,7 @@ class OMFS_OT_arch_from_file(bpy.types.Operator):
     filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
     filter_glob: bpy.props.StringProperty(default="*.stl;*.obj;*.ply", options={'HIDDEN'})
     slot: bpy.props.EnumProperty(items=SLOTS, options={'HIDDEN'})
+    owner: bpy.props.StringProperty(default="omfs_splint", options={'HIDDEN'})     # scene settings the slot is in
 
     def invoke(self, context, event):
         context.window_manager.fileselect_add(self)
@@ -1164,7 +1169,7 @@ class OMFS_OT_arch_from_file(bpy.types.Operator):
             roles.apply_role_color(obj)
             obj.select_set(False)
         arch = max(objects, key=lambda o: len(o.data.vertices))
-        setattr(context.scene.omfs_splint, self.slot, arch)
+        setattr(getattr(context.scene, self.owner), self.slot, arch)
         if len(objects) > 1:
             self.report({'WARNING'}, f"{len(objects)} objets dans le fichier : {arch.name} (le plus gros) est l'arcade")
         return {'FINISHED'}

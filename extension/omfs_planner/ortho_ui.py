@@ -3,7 +3,7 @@ and "Mouvement du Le Fort" (the maxilla and the upper teeth moved as one block, 
 
 import bpy
 
-from . import cephalometry, condyle, landmarks, movement, ortho_movement, reference_frame
+from . import cephalometry, condyle, intermediate, landmarks, movement, ortho_movement, reference_frame, splint
 from . import ortho_osteotomy as ortho
 from .ui import draw_segment_header, draw_soft_tissue, draw_text
 
@@ -253,6 +253,71 @@ class OMFS_PT_condyle(bpy.types.Panel):
                 box.label(text=f"{name} : " + ", ".join(movement.describe(left, anterior, up)), icon='EMPTY_SINGLE_ARROW')
 
 
+class OMFS_PT_intermediate(bpy.types.Panel):
+    """The arches of the intermediate splint: operated mandible, upper arch at pre-op (intermediate.py)."""
+    bl_label = "Splint intermédiaire"
+    bl_idname = "OMFS_PT_intermediate"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "OMFS"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return OMFS_PT_ortho_osteotomy.poll(context)
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        props = scene.omfs_intermediate
+        if not props.active:
+            draw_text(layout, context, "Mandibule d'abord: la mandibule opérée contre l'arcade du haut en préop.")
+        layout.row().prop(props, "source", expand=True)
+        if props.source == 'SCANS':
+            col = layout.column(align=True)
+            for slot, label, found in zip(('upper', 'lower'), ("Haut", "Bas"), intermediate.sources(scene)):
+                row = col.row(align=True)
+                row.prop(props, slot, text=label)
+                op = row.operator("omfs.arch_from_file", text="", icon='FILE_FOLDER')
+                op.slot, op.owner = slot, "omfs_intermediate"
+                if getattr(props, slot) is None and found is not None:
+                    col.label(text=f"{label}: {found.name} (assise)", icon='LINKED')
+        elif any(o is not None and splint.is_cbct(o) for o in intermediate.sources(scene)):
+            draw_text(layout, context, "Couronnes du CBCT: moins précises qu'une empreinte pour un splint.")
+        why = intermediate.problem(scene)
+        if why:
+            draw_text(layout, context, why)
+        if not props.active:
+            row = layout.row()
+            row.enabled = why is None
+            row.scale_y = 1.3
+            row.operator("omfs.intermediate_enter", icon='PLAY')
+            return
+
+        box = layout.box()
+        box.label(text="1. Ouverture de la mandibule", icon='DRIVER_ROTATIONAL_DIFFERENCE')
+        if condyle.is_ready(scene):
+            row = box.row(align=True)
+            row.scale_y = 1.3
+            row.prop(scene.omfs_condyle, "opening", text="Ouverture", slider=True)
+            row.operator("omfs.condyle_close", text="", icon='LOOP_BACK')
+            box.operator("omfs.intermediate_contact", icon='SNAP_ON')
+        else:
+            draw_text(box, context, condyle.problem(scene) or "Pour ouvrir ou fermer autour des condyles:")
+            box.operator("omfs.condyle_prepare", icon='PLAY')
+        box.operator("omfs.intermediate_measure", icon='DRIVER_DISTANCE')
+        measured = intermediate.measured(scene)
+        if measured:
+            row = box.row()
+            row.alert = props.overlapping
+            row.label(text=measured, icon='ERROR' if props.overlapping else 'CHECKMARK')
+        box = layout.box()
+        box.label(text="2. Splint", icon='MOD_THICKNESS')
+        draw_text(box, context, "Dans « Object creator: Splint / Chape » (Intermédiaire): points de couverture, bloc, "
+                                "solidifier.")
+        layout.operator("omfs.intermediate_leave", icon='LOOP_BACK')
+
+
 class OMFS_PT_cephalometry(bpy.types.Panel):
     """SNA, SNB, ANB, maxillary occlusal plane and the displacement of each point, live while the Le Fort and the
     mandible move (cephalometry.py)."""
@@ -310,7 +375,7 @@ class OMFS_PT_cephalometry(bpy.types.Panel):
                 grid.label(text=cell)
 
 
-classes = (OMFS_PT_ortho_osteotomy, OMFS_PT_lefort_movement, OMFS_PT_condyle, OMFS_PT_cephalometry)
+classes = (OMFS_PT_ortho_osteotomy, OMFS_PT_lefort_movement, OMFS_PT_condyle, OMFS_PT_intermediate, OMFS_PT_cephalometry)
 
 
 def register():

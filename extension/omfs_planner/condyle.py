@@ -45,10 +45,11 @@ def axis_changed(scene):
     return used is not None and now is not None and any((a - b).length > 1e-3 for a, b in zip(used, now))
 
 
-def opening(scene):
-    """World rotation of the mandible about the hinge axis (identity before "Préparer")."""
+def opening(scene, angle=None):
+    """World rotation of the mandible about the hinge axis (identity before "Préparer"); angle: a trial, radians."""
     points = axis(scene)
-    angle = scene.omfs_condyle.opening
+    if angle is None:
+        angle = scene.omfs_condyle.opening
     if points is None or angle == 0.0:
         return Matrix.Identity(4)
     right, left = points          # turning about the patient's left takes the front down
