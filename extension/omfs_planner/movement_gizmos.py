@@ -85,9 +85,10 @@ class OMFS_GGT_segment_movement(bpy.types.GizmoGroup):
         scene = context.scene
         obj = movement.active_segment(scene)
         props = obj.omfs_move
-        rotation = movement.axes(scene, obj)
+        rotation = movement.opening(scene, obj).to_3x3() @ movement.axes(scene, obj)
         pivot = movement.world_movement(scene, obj) @ Vector(props.pivot)   # where the pivot is now
         for gz, (name, axis, _colour) in zip(self.arrows, ARROWS):
+            gz.hide = movement.preset_of(obj) in movement.PROXIMAL   # they only turn about their condyle
             direction = rotation @ Vector(axis)
             # An arrow is drawn shifted by its value along its axis: start it that far back,
             # so it always comes out of the pivot (and stays still while it is dragged).

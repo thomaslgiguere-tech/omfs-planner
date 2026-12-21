@@ -1656,6 +1656,101 @@ def test_mandible_snap():
         bpy.data.objects.remove(obj)
 
 
+def test_condylar_rotation():
+    """Rotation condylienne (surgeon, 2026-12-20): the whole mandible opens about the axis of both condyles and comes
+    back exactly; the Le Fort moved meanwhile still carries it; each proximal turns about its own condyle only."""
+    from math import sin
+    from omfs_planner import cephalometry, condyle, mandible_snap, occlusion_record
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)       # x left, y posterior, z up
+    for obj in [o for o in scene.objects if o.omfs.role == 'SEGMENT']:
+        obj.omfs.role = 'OTHER'
+    kept = {o.name for o in scene.objects}
+    lefort = box_object("Hinge Le Fort", 'SEGMENT', (0, -30, -40), (50, 40, 20))
+    lefort.omfs_move.preset = 'LEFORT'
+    distal = box_object("Hinge distale", 'SEGMENT', (0, -30, -89), (50, 40, 20))
+    distal.omfs_move.preset = 'BSSO'
+    lower = box_object("Hinge lower teeth", 'TEETH', (0, -30, -75), (40, 30, 10))
+    right = box_object("Hinge ramus droit", 'BONE', (-45, 55, -30), (8, 30, 60))
+    left = box_object("Hinge ramus gauche", 'BONE', (45, 55, -30), (8, 30, 60))
+    upper = box_object("Hinge upper scan", 'SCAN', (0, -30, -56), (40, 30, 4))
+    for obj in (distal, right, left):
+        obj.omfs.made_by = "Ortho osteotomy: Mandibule"
+    for obj in (right, left):
+        locking.set_locked(obj, True)
+    for key in ('HA_R', 'HA_L'):
+        old = landmarks.find(scene, key)
+        if old is not None:
+            bpy.data.objects.remove(old)
+    ortho_movement.prepare(scene, lefort)
+    assert condyle.problem(scene) is not None and bpy.ops.omfs.condyle_prepare.poll()
+    hinge = {'HA_R': Vector((-45, 65, 0)), 'HA_L': Vector((45, 65, 0)), 'LI': Vector((0, -45, -70))}
+    for key, co in hinge.items():
+        landmarks.place(scene, key, co)
+    bpy.context.view_layer.update()
+
+    def close(a, b, tol=1e-3):
+        return max(abs(x - y) for r1, r2 in zip(a, b) for x, y in zip(r1, r2)) < tol
+    before = {o.name: o.matrix_world.copy() for o in (distal, lower, right, left)}
+    assert bpy.ops.omfs.condyle_prepare() == {'FINISHED'}
+    assert condyle.is_ready(scene) and condyle.proximals(scene) == {'PROX_R': right, 'PROX_L': left}
+    assert all(close(bpy.data.objects[n].matrix_world, m) for n, m in before.items()), "preparing moves nothing"
+    assert right.omfs.role == 'BONE' and locking.is_locked(right), "still a locked bone"
+    assert right not in movement.segments(scene) and movement.segment_of(scene, 'PROX_R') == right
+    scene.omfs_movement.segment = None
+    assert movement.active_segment(scene) == lefort, "never a proximal unless chosen"
+
+    props = scene.omfs_condyle
+    props.opening = radians(20)
+    turn = condyle.opening(scene)
+    for key in ('HA_R', 'HA_L'):
+        assert_close(turn @ hinge[key], hinge[key], "the condyles stay in place", 1e-3)
+    for name, was in before.items():
+        assert close(bpy.data.objects[name].matrix_world, turn @ was), name
+    _l, anterior, up = condyle.incisor_opening(scene)
+    chord = 2 * sin(radians(10)) * (hinge['LI'] - Vector((0, 65, 0))).length
+    assert up < -10 and abs((anterior ** 2 + up ** 2) ** 0.5 - chord) < 0.01, (anterior, up, chord)
+    assert_close(cephalometry.positions(scene)['LI'][1], turn @ hinge['LI'], "the landmarks open too", 1e-3)
+
+    # in occlusion on the Le Fort, moved while open: opening on top; closed again = exactly the occlusion
+    relation = Matrix.Translation((0.0, -2.0, 1.0)) @ Matrix.Rotation(0.05, 4, 'X')
+    scene.omfs_occlusion.upper = upper
+    upper[occlusion_record.KEY] = {'segments': {}, 'lower': occlusion_record.flat(relation)}
+    assert bpy.ops.omfs.snap_mandible() == {'FINISHED'}
+    lefort.omfs_move.anterior = 4.0
+    w = movement.world_movement(scene, lefort)
+    assert close(movement.current_movement(distal), turn @ w @ relation)
+    assert close(movement.current_movement(right), turn), "the ramus doesn't follow the Le Fort"
+
+    # a proximal alone, on top of it: about its condyle, the other segments untouched
+    scene.omfs_movement.segment = right
+    assert movement.active_segment(scene) == right
+    others = [o.matrix_world.copy() for o in (distal, left)]
+    right.omfs_move.pitch, right.omfs_move.yaw = radians(6), radians(-3)
+    assert_close(movement.current_movement(right) @ hinge['HA_R'], hinge['HA_R'], "about the condyle", 1e-3)
+    assert [o.matrix_world for o in (distal, left)] == others and not close(movement.current_movement(right), turn)
+    assert bpy.ops.omfs.condyle_close() == {'FINISHED'}
+    assert close(movement.current_movement(distal), w @ relation) and close(left.matrix_world, before[left.name])
+    assert abs(right.omfs_move.pitch - radians(6)) < 1e-6, "its own rotation stays"
+
+    # the landmark moved: nothing changes until the axis is taken again
+    landmarks.place(scene, 'HA_R', hinge['HA_R'] + Vector((0, 2, 0)))
+    bpy.context.view_layer.update()
+    pose = right.matrix_world.copy()
+    right.omfs_move.roll = 0.0
+    assert condyle.axis_changed(scene) and close(right.matrix_world, pose)
+    assert bpy.ops.omfs.condyle_axis() == {'FINISHED'} and not condyle.axis_changed(scene)
+    assert_close(movement.current_movement(right) @ (hinge['HA_R'] + Vector((0, 2, 0))),
+                 hinge['HA_R'] + Vector((0, 2, 0)), "about the new point", 1e-3)
+    bpy.ops.omfs.segment_preop(segment_name=right.name)
+    assert close(right.matrix_world, before[right.name])
+
+    scene.omfs_lefort.mmf_from_occlusion = props.has_axis = False
+    scene.omfs_occlusion.upper = scene.omfs_movement.segment = None
+    for obj in [o for o in scene.objects if o.name not in kept]:
+        bpy.data.objects.remove(obj)
+
+
 def test_lefort_movement():
     """Mouvement du Le Fort: the maxilla and the upper teeth (and their scan) move as one block on the reference
     frame; points and occlusal plane followed live; the lower teeth stay."""
@@ -4210,6 +4305,18 @@ def test_ortho_osteotomies():
     assert abs(ortho_osteotomy.mesh_volume(body.data)[1][0]) < 1.0, "the body is the middle piece"
     right = next(p for p in pieces if p.name.endswith("droit"))
     assert ortho_osteotomy.mesh_volume(right.data)[1][0] < -30, "right = patient's right (-X)"
+    # a proximal turned about its condyle survives re-separating
+    reference_frame.build(scene, FRAME_POINTS)
+    landmarks.place(scene, 'HA_R', Vector((-45, 0, -50)))
+    bpy.context.view_layer.update()
+    movement.init_segment(scene, right, kind='PROX_R')
+    right.omfs_move.yaw = 0.1
+    pieces, _warning = ortho_osteotomy.separate(bpy.context, mandible)
+    again = {p.name: p for p in pieces}
+    assert abs(again["Mandibule proximal droit"].omfs_move.yaw - 0.1) < 1e-6
+    assert again["Mandibule proximal droit"].omfs.role == 'BONE'
+    assert not again["Mandibule proximal gauche"].omfs_move.has_preop
+    bpy.data.objects.remove(landmarks.find(scene, 'HA_R'))
     for which in ('MAXILLA', 'MANDIBLE'):
         bpy.ops.omfs.ortho_rejoin(which=which)
     # The PTM landmarks, when placed, are the stops at once: the surgeon clicks the front line only (2026-12-04).

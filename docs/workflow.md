@@ -763,7 +763,7 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
     - The block: the upper / lower relation found on the scans by the seating gives the mandible's position
       relative to the maxilla; when the Le Fort moves, the mandible distal segment and the lower teeth follow
       it in that relation (confirmed as described). How: by the teeth, see the design section below.
-    - Autorotation (later, for mandible-first or maxilla-first surgery and the intermediate splint: one jaw
+    - Autorotation (done 2026-12-21, condyle.py; for mandible-first or maxilla-first surgery and the intermediate splint: one jaw
       back at its pre-op position, the other at its final one): opening / closing the vertical dimension (DVO)
       about a condylar hinge axis, through the posterior-superior points of both condyles.
 - Code: the six-number movement is the genioplasty's (movement.py), with a preset per segment type (GENIO,
@@ -871,7 +871,7 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
      always recomputed from the teeth.
   6. The mandible has no controls of its own: it follows the occlusion. The proximal segments (ramus +
      condyle) stay put.
-  7. Later: autorotation about the condylar hinge axis (posterior-superior points of both condyles), opening /
+  7. Done (2026-12-21, condyle.py): autorotation about the condylar hinge axis (posterior-superior points of both condyles), opening /
      closing the vertical dimension, for maxilla-first / mandible-first surgery and the intermediate splint.
 
 ## Next: "Snapper la mandibule sur le maxillaire en fonction de l'occlusion" (surgeon, 2026-12-17, to design)
@@ -892,6 +892,11 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
 - Steps planned, in order:
   1. A rotation about the condylar hinge axis for the mandible (distal segment, its teeth and impression), in
      degrees, with the incisor opening shown; the proximal segments follow it only in this pure rotation.
+     *(done 2026-12-21: panel "Rotation condylienne", condyle.py: the axis HA_R - HA_L is stored at "Préparer"
+     (a landmark moved later changes nothing until "Reprendre l'axe"); opening (+) / closing from -15 to 30°,
+     applied on top of the planned positions, so 0° gives them back exactly. Each proximal segment also turns
+     about its own condyle (pitch / roll / yaw, rings only, no sliding). The table and the cephalometry show the
+     opened mandible, and say so in the title.)*
   2. The occlusion record: the upper / lower relation saved from the seating (or carried by the medium object),
      kept relative to the upper teeth so it follows the Le Fort. *(done 2026-12-20: "Valider l'occlusion",
      occlusion_record.py: every relation taken relative to the anterior upper segment (mean of both halves when
@@ -910,7 +915,7 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
     splint is made from it (the splint materialises the validated occlusion, it is not the source of the
     computation: it is built from the occlusion and carries its clearance, holes, text...).
   - No hand adjustment of the mandible after the snap: only by moving the Le Fort by hand. But the proximal
-    segments must be movable, rotating about an axis at the condyle.
+    segments must be movable, rotating about an axis at the condyle (done 2026-12-21, condyle.py).
   - Default order: **mandible first**. Once both jaws are in their final position, the intermediate splint is
     made between the operated mandible and the Le Fort brought back to its pre-op position (the mandible is not
     touched). Before that, the mandible may be opened / closed about the condylar axis: its final position is

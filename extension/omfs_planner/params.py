@@ -296,6 +296,11 @@ LEFORT_TEETH_REACH = 2.0      # mm: a teeth vertex this close to the Le Fort seg
 LEFORT_TEETH_SHARE = 0.15     # teeth with at least this share of vertices in the segment move with it
 OCCLUSAL_PLANE_COLOUR = (0.2, 0.85, 0.95, 1.0)   # cyan: occlusal plane drawn in the view
 
+# Rotation about the condylar axis (condyle.py)
+HINGE_MIN, HINGE_MAX = -15.0, 30.0             # degrees of opening; past ~30° it is no longer a pure rotation
+HINGE_AXIS_PAST = 15.0                           # mm drawn past each condyle
+HINGE_AXIS_COLOUR = (1.0, 0.6, 0.1, 1.0)         # orange
+
 # Segmental seating: choosing the cuts of the upper arch (occlusion_segments.py)
 SEG_MIDLINE_SEARCH = 2.0      # mm searched either side of the midline for the contact between the centrals
 SEG_STEP = 0.25               # mm between the arch curve's stations

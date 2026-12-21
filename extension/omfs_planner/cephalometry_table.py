@@ -3,6 +3,8 @@ block moves (surgeon, 2026-12-20): SNA, SNB, ANB, occlusal plane and cant, pre-o
 the "Céphalométrie du plan" panel (cephalometry.report); shown once a jaw segment is ready to move and visible.
 """
 
+from math import degrees
+
 import blf
 import bpy
 import gpu
@@ -91,7 +93,9 @@ def _draw():
         blf.color(0, *colour)
         blf.draw(0, value)
 
-    text(0, 0, "Céphalométrie du plan", TEXT, 14)
+    opened = degrees(scene.omfs_condyle.opening)   # SNB and ANB are then those of the open mandible
+    text(0, 0, f"Mandibule ouverte de {opened:.1f}°" if abs(opened) >= 0.05 else "Céphalométrie du plan",
+         CHANGED if abs(opened) >= 0.05 else TEXT, 14)
     for c, title in enumerate(HEADERS):
         text(1, c, title, MUTED, 12)
     for i, (label, before, after, change, changed) in enumerate(rows):

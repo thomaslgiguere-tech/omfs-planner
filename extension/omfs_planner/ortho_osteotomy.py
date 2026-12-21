@@ -582,7 +582,7 @@ def separate(context, source):
     if context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     previous = {movement.preset_of(o): movement.remember(o) for o in pieces_of(scene, source)
-                if o.omfs.role == 'SEGMENT'}   # a planned movement survives re-separating
+                if movement.is_segment(o)}   # a planned movement survives re-separating
     rejoin(scene, source)
     cutters = cutter_slabs(found)
     mesh = boolean_cut(context, source, cutters)
@@ -620,6 +620,7 @@ def separate(context, source):
     big = keep
     centres = {o: mesh_volume(o.data)[1] for o in big}       # by object: the names change below
     expected = 2 if 'LEFORT' in kinds else 1 + len(kinds & {'BSSO_R', 'BSSO_L'})
+    turned = []                                              # proximals with a rotation to give back
     for o in big:
         o.omfs.made_by = f"{MADE_BY}: {source.name}"
         if o == distal:
@@ -632,6 +633,9 @@ def separate(context, source):
             o.name = f"{source.name} proximal" if 'LEFORT' in kinds else f"{source.name} proximal {side}"
             o.omfs.role = 'BONE'
             locking.set_locked(o, True)
+            kind = 'PROX_L' if side == "gauche" else 'PROX_R'
+            if 'LEFORT' not in kinds and previous.get(kind) is not None:
+                turned.append((o, kind))
         o.data.name = o.name
         o.color = (0.55, 0.85, 0.55, 1.0) if o == distal else (0.90, 0.84, 0.70, 1.0)
         if o.name not in collection(scene).objects:
@@ -642,6 +646,8 @@ def separate(context, source):
     set_cuts_hidden(scene, source, True)      # the segments are seen without the cuts and their points
     if previous.get(movement.preset_of(distal)) is not None:
         movement.init_segment(scene, distal, previous[movement.preset_of(distal)])
+    for o, kind in turned:
+        movement.init_segment(scene, o, previous[kind])
     warning = None
     if len(big) < expected:
         how = ("BSSO : prolongez la courbe orange jusqu'à sortir par le cortex lingual" if kinds & SPLIT_KINDS else

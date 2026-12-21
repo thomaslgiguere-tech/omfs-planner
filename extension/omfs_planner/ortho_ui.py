@@ -3,7 +3,7 @@ and "Mouvement du Le Fort" (the maxilla and the upper teeth moved as one block, 
 
 import bpy
 
-from . import cephalometry, landmarks, movement, ortho_movement, reference_frame
+from . import cephalometry, condyle, landmarks, movement, ortho_movement, reference_frame
 from . import ortho_osteotomy as ortho
 from .ui import draw_segment_header, draw_soft_tissue, draw_text
 
@@ -188,6 +188,71 @@ class OMFS_PT_lefort_movement(bpy.types.Panel):
                 box.label(text=why, icon='INFO')
 
 
+class OMFS_PT_condyle(bpy.types.Panel):
+    """The mandible opened about the condylar axis, and each proximal segment turned about its condyle (condyle.py)."""
+    bl_label = "Rotation condylienne"
+    bl_idname = "OMFS_PT_condyle"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "OMFS"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return OMFS_PT_ortho_osteotomy.poll(context)
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        why = condyle.problem(scene)
+        if not condyle.is_ready(scene):
+            if why:
+                draw_text(layout, context, why)
+            row = layout.row()
+            row.enabled = why is None
+            row.operator("omfs.condyle_prepare", icon='PLAY')
+            return
+        props = scene.omfs_condyle
+        box = layout.box()
+        box.label(text="Toute la mandibule, axe des condyles", icon='DRIVER_ROTATIONAL_DIFFERENCE')
+        row = box.row(align=True)
+        row.scale_y = 1.3
+        row.prop(props, "opening", text="Ouverture (+) / fermeture", slider=True)
+        row.operator("omfs.condyle_close", text="", icon='LOOP_BACK')
+        moved = condyle.incisor_opening(scene)
+        if moved is None:
+            draw_text(box, context, "Placez le milieu incisif du bas pour lire l'ouverture en mm.")
+        else:
+            left, anterior, up = moved
+            box.label(text=f"Aux incisives : {(left * left + anterior * anterior + up * up) ** 0.5:.1f} mm")
+            box.label(text=", ".join(movement.describe(left, anterior, up)[:2]))
+        box.prop(props, "show_axis")
+        if condyle.axis_changed(scene):
+            row = box.row()
+            row.alert = True
+            row.label(text="Les repères des condyles ont bougé", icon='ERROR')
+            box.operator("omfs.condyle_axis", icon='FILE_REFRESH')
+
+        found = condyle.proximals(scene)
+        for kind, side in condyle.SIDES:
+            obj = found.get(kind)
+            box = layout.box()
+            box.label(text=f"Proximal {side} (son condyle)", icon='BONE_DATA')
+            if obj is None:
+                box.label(text="Introuvable (BSSO de ce côté ?)", icon='INFO')
+                continue
+            if not obj.omfs_move.has_preop:
+                box.operator("omfs.condyle_prepare", icon='PLAY')
+                continue
+            draw_segment_header(box, scene, obj)
+            col = box.column(align=True)
+            col.prop(obj.omfs_move, "pitch", text="Pitch (+ avant vers le haut)")
+            col.prop(obj.omfs_move, "roll", text="Roll (+ gauche vers le haut)")
+            col.prop(obj.omfs_move, "yaw", text="Yaw (+ avant vers la gauche)")
+            for name, _point, (left, anterior, up) in movement.tracked_rows(scene, obj):
+                box.label(text=f"{name} : " + ", ".join(movement.describe(left, anterior, up)), icon='EMPTY_SINGLE_ARROW')
+
+
 class OMFS_PT_cephalometry(bpy.types.Panel):
     """SNA, SNB, ANB, maxillary occlusal plane and the displacement of each point, live while the Le Fort and the
     mandible move (cephalometry.py)."""
@@ -245,7 +310,7 @@ class OMFS_PT_cephalometry(bpy.types.Panel):
                 grid.label(text=cell)
 
 
-classes = (OMFS_PT_ortho_osteotomy, OMFS_PT_lefort_movement, OMFS_PT_cephalometry)
+classes = (OMFS_PT_ortho_osteotomy, OMFS_PT_lefort_movement, OMFS_PT_condyle, OMFS_PT_cephalometry)
 
 
 def register():

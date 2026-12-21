@@ -4,7 +4,9 @@ Generic: any SEGMENT object. What differs between operations is a preset (obj.om
 tracked points, the pivots offered and the axes allowed.
 - GENIO (genioplasty chin): pogonion and menton; osteotomy plane or reference frame axes.
 - LEFORT (Le Fort I maxilla): ANS, point A, upper incisor midline, PNS; reference frame.
-- BSSO (mandibular body): moved by the occlusion later; no panel yet.
+- BSSO (mandibular body): placed by the occlusion (mandible_snap.py).
+- PROX_R, PROX_L (ramus + condyle; they stay locked bones): rotations about their condyle (condyle.py).
+The mandible's segments also take the opening about the condylar axis, on top of their own six numbers.
 
 Followers: other objects carried rigidly by the same movement (e.g. the upper teeth and their scan
 with the Le Fort I). Each keeps its own pre-op pose, so it goes back exactly; removing one puts it back.
@@ -45,13 +47,16 @@ from mathutils import Euler, Matrix, Vector
 from . import landmarks, locking, reference_frame, roles
 
 # Every pivot ever offered (the enum's numbers stay fixed: saved files keep their choice).
-ALL_PIVOTS = ('POG', 'ME', 'CENTRE', 'UI', 'ANS', 'A', 'PNS', 'LI')   # BSSO's LI was missing (2026-12-04)
+ALL_PIVOTS = ('POG', 'ME', 'CENTRE', 'UI', 'ANS', 'A', 'PNS', 'LI', 'HA_R', 'HA_L')   # append only
 PRESETS = {   # tracked points (net movement shown), pivots offered, axes allowed
     'GENIO': {'tracked': ('POG', 'ME'), 'pivots': ('POG', 'ME', 'CENTRE'), 'axes': ('CUT', 'FRAME')},
     'LEFORT': {'tracked': ('ANS', 'A', 'UI', 'PNS'),   # premolar cusps: only for the occlusal plane
                'pivots': ('UI', 'ANS', 'A', 'PNS', 'CENTRE'), 'axes': ('FRAME',)},
     'BSSO': {'tracked': ('LI', 'B', 'POG', 'ME'), 'pivots': ('LI', 'POG', 'CENTRE'), 'axes': ('FRAME',)},
+    'PROX_R': {'tracked': ('GO_R',), 'pivots': ('HA_R',), 'axes': ('FRAME',)},
+    'PROX_L': {'tracked': ('GO_L',), 'pivots': ('HA_L',), 'axes': ('FRAME',)},
 }
+PROXIMAL = ('PROX_R', 'PROX_L')          # proximal mandibular segments: rotations only
 ORTHO_MADE_BY = "Ortho osteotomy"   # ortho_osteotomy.MADE_BY (that module imports this one)
 AXES = (
     ('CUT', "Osteotomy plane", "Advance slides along the cut (in the midsagittal plane), "
@@ -121,13 +126,21 @@ def translation(props):
     return Vector((props.left, -props.anterior, props.up))
 
 
+def opening(scene, obj):
+    """World rotation about the condylar axis put on top of a mandibular segment's own movement (else identity)."""
+    if preset_of(obj) == 'BSSO' or preset_of(obj) in PROXIMAL:
+        from . import condyle   # that module imports this one
+        return condyle.opening(scene)
+    return Matrix.Identity(4)
+
+
 def world_movement(scene, obj):
     """World matrix taking the pre-op segment to its planned position."""
     props = obj.omfs_move
     a = axes(scene, obj)
     p = Vector(props.pivot)
     turn = (a @ rotation(props) @ a.transposed()).to_4x4()
-    return Matrix.Translation(a @ translation(props) + p) @ turn @ Matrix.Translation(-p)
+    return opening(scene, obj) @ Matrix.Translation(a @ translation(props) + p) @ turn @ Matrix.Translation(-p)
 
 
 def current_movement(obj):
@@ -162,6 +175,7 @@ def set_movement(scene, obj, movement):
     """Write the six numbers that give this world movement, on the current axes and pivot."""
     global _syncing
     props = obj.omfs_move
+    movement = opening(scene, obj).inverted() @ movement
     a = axes(scene, obj)
     p = Vector(props.pivot)
     turn = (a.transposed() @ movement.to_3x3().normalized() @ a).to_euler('XYZ')
@@ -177,7 +191,8 @@ def set_movement(scene, obj, movement):
 # --- Segment -------------------------------------------------------------------------
 
 def is_segment(obj):
-    return obj is not None and obj.type == 'MESH' and obj.omfs.role == 'SEGMENT'
+    return obj is not None and obj.type == 'MESH' and (
+        obj.omfs.role == 'SEGMENT' or obj.omfs_move.preset in PROXIMAL)
 
 
 def preset_of(obj):
@@ -199,8 +214,9 @@ def is_bony_piece(obj):
 
 
 def segments(scene, kind=None):
+    """The scene's segments; the proximal ones only when asked for."""
     return [o for o in scene.objects if is_segment(o) and not is_bony_piece(o)
-            and (kind is None or preset_of(o) == kind)]
+            and (preset_of(o) == kind if kind else preset_of(o) not in PROXIMAL)]
 
 
 def in_view(obj):

@@ -39,7 +39,8 @@ def snap(scene):
         return False
     if not seg.omfs_move.has_preop:   # first use: the lower teeth (roots in the segment) and their scans follow it
         movement.init_segment(scene, seg, kind='BSSO', followers=ortho_movement.default_followers(scene, seg))
-    movement.set_movement(scene, seg, movement.world_movement(scene, lefort) @ record['lower'])
+    movement.set_movement(scene, seg, movement.opening(scene, seg) @ movement.world_movement(scene, lefort)
+                          @ record['lower'])   # opened about the condyles as before (condyle.py)
     seg.omfs_move.locked = True
     return True
 
