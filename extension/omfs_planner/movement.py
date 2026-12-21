@@ -148,6 +148,16 @@ def displacement(scene, obj, point, on_axes=None):
     return to_clinical(a.transposed() @ (world_movement(scene, obj) @ point - point))
 
 
+def carry_landmark(scene, obj, lm_id, point, movement=None):
+    """Where the segment takes a landmark (pre-op world point): with its own movement, or, once a Le Fort is split
+    into bony segments, with the one of the bony segment the landmark is on."""
+    from . import bony_segments   # that module imports this one
+    w = movement if movement is not None else world_movement(scene, obj)
+    if preset_of(obj) == 'LEFORT':
+        w = bony_segments.landmark_movement(scene, obj, lm_id, point, w)
+    return w @ point
+
+
 def set_movement(scene, obj, movement):
     """Write the six numbers that give this world movement, on the current axes and pivot."""
     global _syncing
@@ -183,8 +193,19 @@ def preset(obj):
     return PRESETS[preset_of(obj)]
 
 
+def is_bony_piece(obj):
+    """A piece of a segmental Le Fort (bony_segments.MADE_BY): it moves with the Le Fort, never by itself."""
+    return obj.omfs.made_by == "Montage osseux"
+
+
 def segments(scene, kind=None):
-    return [o for o in scene.objects if is_segment(o) and (kind is None or preset_of(o) == kind)]
+    return [o for o in scene.objects if is_segment(o) and not is_bony_piece(o)
+            and (kind is None or preset_of(o) == kind)]
+
+
+def in_view(obj):
+    """The segment is seen: itself, or its bony pieces when they replace it (the Le Fort is then hidden)."""
+    return obj.visible_get() or any(is_bony_piece(o) and o.visible_get() for o in obj.children)
 
 
 def segment_of(scene, kind):
@@ -198,9 +219,13 @@ def segment_of(scene, kind):
 def active_segment(scene):
     """The segment the drag handles drive: the one chosen, else the genioplasty segment, else the first."""
     chosen = scene.omfs_movement.segment
-    if is_segment(chosen) and chosen.name in scene.objects:
-        return chosen
-    return segment_of(scene, 'GENIO') or next(iter(segments(scene)), None)
+    if is_segment(chosen) and is_bony_piece(chosen):
+        chosen = chosen.parent
+    if not (is_segment(chosen) and chosen.name in scene.objects):
+        chosen = segment_of(scene, 'GENIO') or next(iter(segments(scene)), None)
+    if chosen is not None and preset_of(chosen) == 'BSSO' and scene.omfs_lefort.mmf_from_occlusion:
+        return segment_of(scene, 'LEFORT') or chosen   # the mandible in occlusion only moves with the Le Fort
+    return chosen
 
 
 def preop_centre(obj):
@@ -402,15 +427,21 @@ def is_moved(obj):
     return any(abs(getattr(obj.omfs_move, name)) > 1e-6 for name in VALUES)
 
 
-def tracked_rows(scene, obj, on_axes=None):
-    """[(landmark name, pre-op world point, (left, anterior, up))] for the tracked points placed."""
-    rows = []
+def tracked_points(scene, obj):
+    """[(landmark name, pre-op world point, planned world point)] for the tracked points placed."""
+    found = []
     for lm_id in preset(obj)['tracked']:
         lm = landmarks.find(scene, lm_id)
         if lm is not None:
             point = lm.matrix_world.translation.copy()
-            rows.append((landmarks.BY_ID[lm_id][1], point, displacement(scene, obj, point, on_axes)))
-    return rows
+            found.append((landmarks.BY_ID[lm_id][1], point, carry_landmark(scene, obj, lm_id, point)))
+    return found
+
+
+def tracked_rows(scene, obj, on_axes=None):
+    """[(landmark name, pre-op world point, (left, anterior, up))] for the tracked points placed."""
+    a = (on_axes if on_axes is not None else axes(scene, obj)).transposed()
+    return [(name, point, to_clinical(a @ (now - point))) for name, point, now in tracked_points(scene, obj)]
 
 
 def describe(left, anterior, up):
@@ -618,7 +649,7 @@ def shown(context):
     scene = context.scene
     if frame_axes(scene) is None:
         return []
-    return [o for o in segments(scene) if o.omfs_move.has_preop and o.omfs_move.show_labels and o.visible_get()]
+    return [o for o in segments(scene) if o.omfs_move.has_preop and o.omfs_move.show_labels and in_view(o)]
 
 
 def _draw_tracks():
@@ -626,9 +657,7 @@ def _draw_tracks():
     context = bpy.context
     points = []
     for obj in shown(context):
-        if is_moved(obj):
-            movement = world_movement(context.scene, obj)
-            points += [(p, movement @ p) for _name, p, _d in tracked_rows(context.scene, obj)]
+        points += [(p, q) for _name, p, q in tracked_points(context.scene, obj) if (q - p).length > 1e-3]
     if not points:
         return
     gpu.state.depth_test_set('NONE')
@@ -663,10 +692,10 @@ def _draw_labels():
     shader = gpu.shader.from_builtin('UNIFORM_COLOR')
     gpu.state.blend_set('ALPHA')
     for obj in shown(context):
-        movement = world_movement(context.scene, obj)
+        planned = [q for _name, _p, q in tracked_points(context.scene, obj)]
         compact = len(preset(obj)['tracked']) > 2
-        for i, (name, point, d) in enumerate(tracked_rows(context.scene, obj)):
-            xy = location_3d_to_region_2d(region, rv3d, movement @ point)
+        for i, (name, _point, d) in enumerate(tracked_rows(context.scene, obj)):
+            xy = location_3d_to_region_2d(region, rv3d, planned[i])
             if xy is None:
                 continue
             total = Vector(d).length

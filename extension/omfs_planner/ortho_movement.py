@@ -77,12 +77,19 @@ def plane_angles(frame, incisor, right, left):
     return degrees(atan2(-up, anterior)), degrees(atan2(side_up, side_left))
 
 
+def planned_occlusal(scene, seg, points):
+    """The occlusal points where the movement takes them (each with its bony segment)."""
+    if not seg.omfs_move.has_preop:
+        return points
+    return [movement.carry_landmark(scene, seg, k, p) for k, p in zip(OCCLUSAL, points)]
+
+
 def occlusal_report(scene, seg):
     """((sagittal, cant) before, (sagittal, cant) now) or None."""
     frame, points = reference_frame.find_frame(scene), occlusal_points(scene)
     if frame is None or points is None:
         return None
-    moved = [movement.world_movement(scene, seg) @ p for p in points] if seg.omfs_move.has_preop else points
+    moved = planned_occlusal(scene, seg, points)
     return plane_angles(frame, *points), plane_angles(frame, *moved)
 
 
@@ -100,9 +107,7 @@ def _draw_plane():
     points = occlusal_points(scene)
     if points is None:
         return
-    if seg.omfs_move.has_preop:
-        w = movement.world_movement(scene, seg)
-        points = [w @ p for p in points]
+    points = planned_occlusal(scene, seg, points)
     gpu.state.depth_test_set('NONE')
     gpu.state.blend_set('ALPHA')
     fill = gpu.shader.from_builtin('UNIFORM_COLOR')
@@ -147,6 +152,9 @@ class OMFS_LeFortSceneProperties(bpy.types.PropertyGroup):
     show_plane: bpy.props.BoolProperty(name="Plan occlusal dans la vue", default=True,
                                        description="Dessiner le plan occlusal (milieu incisif + cuspides prémolaires) "
                                                    "là où le mouvement l'amène")
+    show_table: bpy.props.BoolProperty(name="Tableau dans la vue", default=True,
+                                       description="SNA, SNB, ANB et plan occlusal (préop, planifié, écart) à droite "
+                                                   "de la vue, en temps réel pendant les mouvements")
     mmf_from_occlusion: bpy.props.BoolProperty(
         name="Mandibule en occlusion",
         description="La mandibule (segment distal et dents du bas) suit le Le Fort dans l'occlusion validée "

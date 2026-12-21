@@ -5,7 +5,8 @@ More complex analyses: a later version.
 
 Everything comes from the landmarks placed BEFORE the movement (they stay at their pre-op place). A landmark that
 belongs to a moved segment is taken where that segment's current rigid movement carries it:
-- the maxilla (A, ANS, PNS, incisors, first molars, premolar cusps) follows the Le Fort I distal segment;
+- the maxilla (A, ANS, PNS, incisors, first molars, premolar cusps) follows the Le Fort I distal segment, each
+  point with the bony segment it is on when the Le Fort is segmental;
 - the mandible (B, pogonion, menton, lower incisors and molars) follows the mandibular distal segment (BSSO);
 - S and N never move (cranial base).
 The movement is read from the segment itself (its matrix now against its stored pre-op matrix), so it is right
@@ -28,6 +29,7 @@ ANGLES = (   # (key, label, landmarks needed)
     ('SNB', "SNB", ('S', 'N', 'B')),
     ('ANB', "ANB", ('S', 'N', 'A', 'B')),
     ('OCC', "Plan occlusal max.", ortho_movement.OCCLUSAL),
+    ('CANT', "Cant occlusal", ortho_movement.OCCLUSAL),
 )
 
 
@@ -41,7 +43,8 @@ def segment_movement(scene, kind):
 
 def positions(scene):
     """{landmark id: (pre-op world point, planned world point)} for the landmarks placed."""
-    moves = {kind: segment_movement(scene, kind) for kind in ('LEFORT', 'BSSO')}
+    segs = {kind: movement.segment_of(scene, kind) for kind in ('LEFORT', 'BSSO')}
+    moves = {kind: segment_movement(scene, kind) for kind in segs}
     found = {}
     for key in {'S', 'N'} | set(CARRIER):
         lm = landmarks.find(scene, key)
@@ -49,7 +52,10 @@ def positions(scene):
             continue
         pre = lm.matrix_world.translation.copy()
         kind = CARRIER.get(key)
-        found[key] = (pre, moves[kind] @ pre if kind else pre)
+        if kind and segs[kind] is not None:
+            found[key] = (pre, movement.carry_landmark(scene, segs[kind], key, pre, moves[kind]))
+        else:
+            found[key] = (pre, pre)
     return found
 
 
@@ -75,7 +81,7 @@ def angles(frame, points):
     if out.get('SNA') is not None and out.get('SNB') is not None:
         out['ANB'] = out['SNA'] - out['SNB']
     if all(k in points for k in ortho_movement.OCCLUSAL):
-        out['OCC'] = ortho_movement.plane_angles(frame, *(points[k] for k in ortho_movement.OCCLUSAL))[0]
+        out['OCC'], out['CANT'] = ortho_movement.plane_angles(frame, *(points[k] for k in ortho_movement.OCCLUSAL))
     return out
 
 

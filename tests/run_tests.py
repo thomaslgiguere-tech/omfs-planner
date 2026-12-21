@@ -1556,6 +1556,45 @@ def test_segmental_cut_candidates():
     for piece, was in zip(bony, before):
         assert (piece.matrix_world.translation - was - Vector((0, 0, 5))).length < 1e-3, piece.name
     bone.matrix_world = Matrix()
+
+    # surgeon, 2026-12-20: with the Le Fort hidden behind its bony segments, the handles still drive it, and the
+    # landmarks go with the bony segment they are on (the incisor midline with the anterior one)
+    from omfs_planner import cephalometry, cephalometry_table
+    kept = {lm.name for lm in landmarks.all_landmarks(scene)}
+    old = {k: landmarks.find(scene, k).matrix_world.translation.copy() for k in ('UI', 'PNS') if landmarks.find(scene, k)}
+    reference_frame.build(scene, FRAME_POINTS)
+    bpy.context.view_layer.update()
+    assert not any(movement.is_bony_piece(o) for o in movement.segments(scene))
+    assert movement.segment_of(scene, 'LEFORT') == bone
+    back_piece = next(o for o in bony if o["omfs_setup_number"] == back.omfs_setup.number)
+    front_piece = next(o for o in bony if any(s.omfs_setup.anterior and s.omfs_setup.number == o["omfs_setup_number"]
+                                              for s in setup))
+    on = {'UI': occlusion_record.unflat(list(front_piece["omfs_bony_zero"])) @ front_piece.data.vertices[0].co,
+          'PNS': occlusion_record.unflat(list(back_piece["omfs_bony_zero"])) @ max(
+              back_piece.data.vertices, key=lambda v: abs(v.co.x)).co}
+    for lm_id, co in on.items():
+        landmarks.place(scene, lm_id, co)
+    bpy.context.view_layer.update()
+    movement.init_segment(scene, bone, kind='LEFORT')
+    scene.omfs_movement.segment = back_piece
+    assert movement.active_segment(scene) == bone and not bone.visible_get() and movement.in_view(bone)
+    scene.omfs_movement.segment = None
+    assert cephalometry_table.is_shown(scene) and len(cephalometry_table.cells(scene)) == 5
+    for advance in (0.0, 4.0):
+        bone.omfs_move.anterior = advance
+        w = movement.world_movement(scene, bone)
+        found = cephalometry.positions(scene)
+        assert (found['UI'][1] - w @ on['UI']).length < 1e-3, "the incisor midline: as the Le Fort"
+        assert (found['PNS'][1] - w @ extra @ on['PNS']).length < 1e-3, "a posterior point: with its bony segment"
+        bpy.context.view_layer.update()
+        assert (back_piece.matrix_world @ occlusion_record.unflat(list(back_piece["omfs_bony_zero"])).inverted()
+                @ on['PNS'] - found['PNS'][1]).length < 1e-3, "the point stays on the bone shown"
+    movement.back_to_preop(scene, bone)
+    for lm in [o for o in landmarks.all_landmarks(scene) if o.name not in kept]:
+        bpy.data.objects.remove(lm)
+    for lm_id, co in old.items():
+        landmarks.place(scene, lm_id, co)
+
     for o in setup:
         o.matrix_world = Matrix(o.omfs_setup.preop)
     del scene.omfs_occlusion.upper[occlusion_record.KEY]
@@ -1592,6 +1631,9 @@ def test_mandible_snap():
     assert mandible_snap.problem(scene) is None
     assert bpy.ops.omfs.snap_mandible() == {'FINISHED'}
     assert scene.omfs_lefort.mmf_from_occlusion and mandible.omfs_move.locked
+    for chosen in (lefort, mandible, None):          # the handles are the Le Fort's, whatever was chosen before
+        scene.omfs_movement.segment = chosen
+        assert movement.active_segment(scene) == lefort, chosen
     assert {f.obj for f in mandible.omfs_move.followers} == {lower}, [f.obj.name for f in mandible.omfs_move.followers]
 
     def close(a, b):

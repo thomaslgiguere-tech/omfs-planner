@@ -57,7 +57,7 @@ class OMFS_GGT_segment_movement(bpy.types.GizmoGroup):
     @classmethod
     def poll(cls, context):
         obj = movement.active_segment(context.scene)
-        return (context.mode == 'OBJECT' and obj is not None and obj.visible_get()
+        return (context.mode == 'OBJECT' and obj is not None and movement.in_view(obj)
                 and obj.omfs_move.has_preop and not obj.omfs_move.locked
                 and movement.frame_axes(context.scene) is not None)
 

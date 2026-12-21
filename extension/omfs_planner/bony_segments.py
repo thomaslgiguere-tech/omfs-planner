@@ -226,6 +226,53 @@ def place(scene):
     return count
 
 
+# --- Landmarks on the bony segments (surgeon, 2026-12-20) -------------------------------------
+
+_nearest = {}   # (piece meshes, point) -> number of the closest segment
+
+
+def nearest_number(objects, point):
+    """Set-up number of the bony or teeth piece closest to a pre-op world point (pieces at position zero)."""
+    key = (tuple(o.data.session_uid for o in objects), tuple(round(v, 3) for v in point))
+    if key not in _nearest:
+        if len(_nearest) > 200:                           # old cuts
+            _nearest.clear()
+        best = None
+        for obj in objects:
+            co = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
+            obj.data.vertices.foreach_get("co", co)
+            zero = np.array(list(obj["omfs_bony_zero"])).reshape(4, 4)
+            d = ((co.reshape(-1, 3) @ zero[:3, :3].T + zero[:3, 3] - np.array(point)) ** 2).sum(axis=1).min()
+            if best is None or d < best[0]:
+                best = (d, obj["omfs_setup_number"])
+        _nearest[key] = best[1]
+    return _nearest[key]
+
+
+def landmark_movement(scene, bone, lm_id, point, w):
+    """World movement of a maxillary landmark, w being the Le Fort's: the one of the bony segment it is on. The
+    upper incisor midline goes with the anterior segment (between its two halves when the centrals are split)."""
+    objects = pieces(scene)
+    bony = {o["omfs_setup_number"]: o for o in objects if o.omfs.role == 'SEGMENT' and o.parent == bone}
+    if not bony:
+        return w
+    chosen = []
+    if lm_id == 'UI':
+        front = [s.omfs_setup.number for s in scene.objects
+                 if s.omfs.made_by == occlusion_segments.SEGMENT_MADE_BY and s.omfs_setup.anterior]
+        chosen = [bony[n] for n in front if n in bony]
+    if not chosen:
+        number = nearest_number(objects, point)
+        chosen = [bony[number]] if number in bony else []
+    if not chosen:
+        return w
+    from . import occlusion_record
+    now = w @ movement.preop_matrix(scene, bone)
+    moves = [now @ o.matrix_parent_inverse @ o.matrix_basis
+             @ occlusion_record.unflat(list(o["omfs_bony_zero"])).inverted() for o in chosen]
+    return moves[0] if len(moves) == 1 else moves[0].lerp(moves[1], 0.5)
+
+
 def remove(scene):
     """The bony pieces removed, the Le Fort segment and the CBCT upper teeth shown again."""
     for obj in pieces(scene):

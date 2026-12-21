@@ -205,6 +205,7 @@ class OMFS_PT_cephalometry(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         scene = context.scene
+        layout.prop(scene.omfs_lefort, "show_table")
         rows = cephalometry.report(scene)
         if rows is None:
             layout.label(text="Construisez d'abord le référentiel", icon='ERROR')
@@ -223,7 +224,7 @@ class OMFS_PT_cephalometry(bpy.types.Panel):
         if lacking:
             draw_text(box, context, "À placer (Landmarks) : " + ", ".join(lacking))
         draw_text(box, context, "ANB < 0 : classe III. Plan occlusal (milieu incisif + cuspides prémolaires) / "
-                                "Frankfort, + : descend vers l'avant.")
+                                "Frankfort, + : descend vers l'avant. Cant, + : gauche plus haut.")
 
         moved = cephalometry.displacements(scene)
         box = layout.box()

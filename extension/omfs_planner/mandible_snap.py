@@ -65,6 +65,7 @@ class OMFS_OT_snap_mandible(bpy.types.Operator):
             return {'CANCELLED'}
         scene.omfs_lefort.mmf_from_occlusion = True
         snap(scene)
+        scene.omfs_movement.segment = ortho_movement.segment(scene)   # the block is moved by the Le Fort's handles
         return {'FINISHED'}
 
 
