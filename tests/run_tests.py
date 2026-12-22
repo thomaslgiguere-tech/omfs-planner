@@ -1752,6 +1752,86 @@ def test_condylar_rotation():
         bpy.data.objects.remove(obj)
 
 
+def test_opening_relief():
+    """Alléger pour l'ouverture (surgeon, 2026-12-21): the lower teeth leave their imprints along the condyles' arc;
+    only what they hit is hollowed, on a copy; the closed imprint keeps its fit."""
+    from omfs_planner import condyle, opening_relief
+    scene = bpy.context.scene
+    reference_frame.build(scene, FRAME_POINTS)       # x left, y posterior, z up
+    axis = (Vector((-45, 65, 0)), Vector((45, 65, 0)))
+    scene.omfs_condyle.right, scene.omfs_condyle.left = axis
+    scene.omfs_condyle.has_axis = True
+    tool = scene.omfs_splint
+    former = tool.kind, tool.upper, tool.lower
+    tooth = box_object("Relief dent", 'SCAN', (0, -30, -60), (6, 6, 4))       # its top at -58
+    tool.kind, tool.lower = 'FINAL', tooth
+
+    # a plate 4 mm thick (-60 to -56), its underside pressed on the tooth with 0.1 mm of clearance
+    xs, ys = np.arange(-6, 6.01, 0.2), np.arange(-36, -23.99, 0.2)
+    gx, gy = (g.ravel() for g in np.meshgrid(xs, ys, indexing='ij'))
+    inside = (np.abs(gx) < 3.15) & (np.abs(gy + 30) < 3.15)
+    low = np.stack([gx, gy, np.where(inside, -57.9, -60.0)], 1)
+    high = np.stack([gx, gy, np.full(len(gx), -56.0)], 1)
+    n, m = len(xs), len(ys)
+    at = lambda i, j: i * m + j
+    quads = [(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)) for i in range(n - 1) for j in range(m - 1)]
+    rim = ([at(i, 0) for i in range(n)] + [at(n - 1, j) for j in range(1, m)]
+           + [at(i, m - 1) for i in range(n - 2, -1, -1)] + [at(0, j) for j in range(m - 2, 0, -1)])
+    faces = [tuple(v + n * m for v in q) for q in quads] + [q[::-1] for q in quads]
+    faces += [(a, b, b + n * m, a + n * m) for a, b in zip(rim, rim[1:] + rim[:1])]
+    mesh = bpy.data.meshes.new("Relief plaque")
+    mesh.from_pydata(np.concatenate([low, high]).tolist(), [], faces)
+    plate = bpy.data.objects.new("Relief plaque", mesh)
+    scene.collection.objects.link(plate)
+    plate.omfs.made_by = splint.SOLID_TAG
+    plate.modifiers.new("Trous pour fil", 'BOOLEAN')
+    bpy.context.view_layer.update()
+    bpy.context.view_layer.objects.active = plate
+    assert splint.open_edges(mesh) == 0
+    before = splint.local_vertices(plate).copy()
+
+    tool.relief_margin = 0.0
+    assert bpy.ops.omfs.relieve_opening() == {'FINISHED'}
+    copy = bpy.context.view_layer.objects.active
+    assert copy != plate and copy.omfs_relief_source == plate and not plate.visible_get()
+    assert np.array_equal(splint.local_vertices(plate), before), "the original is untouched"
+    assert "Trous pour fil" in copy.modifiers and len(copy.data.polygons) == len(faces)
+    moved = splint.local_vertices(copy) - before
+    raised = moved[:, 2] > 0.02
+    assert raised.any() and np.abs(moved[:, :2]).max() < 1e-4 and not raised[n * m:].any(), "up only, underside only"
+    assert (before[raised][:, 1] > -27).all(), "only behind the tooth: it goes down and back"
+    assert not raised[:n * m][inside].any(), "the closed imprint keeps its fit"
+    depsgraph, up = bpy.context.evaluated_depsgraph_get(), np.array((0.0, 0.0, 1.0))
+    under = splint.world_vertices(copy)[:n * m]
+    under = under[~inside]
+
+    def deepest(margin_axis=axis):
+        return max(opening_relief.tooth_heights([tooth], under, up, depsgraph, condyle.turn(margin_axis, radians(a))).max()
+                   for a in np.arange(0.1, 10, 0.1))
+    assert deepest() < 0.03, "the way out is free"
+    under = low[~inside]
+    assert deepest() > 0.2, "it was not"
+
+    # again with the margin: made again from the original, same object, wider
+    tool.relief_margin = 0.3
+    assert bpy.ops.omfs.relieve_opening() == {'FINISHED'}
+    assert bpy.context.view_layer.objects.active == copy
+    assert (splint.local_vertices(copy) - before)[:, 2].sum() > moved[:, 2].sum() * 1.05
+    assert (splint.local_vertices(copy)[:, 2] >= before[:, 2] - 1e-5).all()
+    assert not (splint.local_vertices(copy) - before)[:n * m][inside].any(), "no margin in occlusion"
+    copy.data.vertices[0].co.x -= 0.5                 # changed by hand: never thrown away
+    assert opening_relief.original(scene, copy) is None
+
+    # teeth that are not in the imprints are refused
+    tooth.location.z += 1.0
+    bpy.context.view_layer.update()
+    assert "empreintes" in opening_relief.relieve(scene, plate, 0.3, bpy.context.evaluated_depsgraph_get())
+    scene.omfs_condyle.has_axis = False
+    tool.kind, tool.upper, tool.lower = former
+    for obj in (copy, plate, tooth):
+        bpy.data.objects.remove(obj)
+
+
 def test_intermediate_splint():
     """Splint intermédiaire (surgeon, 2026-12-20): the upper arch back at pre-op, the lower with the operated mandible,
     opening included; first contact on the hinge arc; the plan untouched and given back as it was."""

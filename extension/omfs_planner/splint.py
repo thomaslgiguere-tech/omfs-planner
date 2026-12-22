@@ -695,11 +695,11 @@ def tree_of(obj, depsgraph):
     return _trees[key]
 
 
-def first_hits(obj, origins, direction, depsgraph):
+def first_hits(obj, origins, direction, depsgraph, matrix=None):
     """Parallel world rays on one object: distance to the first hit (inf where missed).
-    The arches move rigidly (no scale)."""
+    The arches move rigidly (no scale). matrix: a trial pose of the object."""
     tree = tree_of(obj, depsgraph)
-    to_local = obj.matrix_world.inverted()
+    to_local = (obj.matrix_world if matrix is None else matrix).inverted()
     d = (to_local.to_3x3() @ Vector(direction)).normalized()
     dist = np.full(len(origins), np.inf)
     for i, o in enumerate(origins):
@@ -1114,6 +1114,13 @@ class OMFS_SplintProperties(bpy.types.PropertyGroup):
         name="Jeu", subtype='DISTANCE', default=params.SPLINT_CLEARANCE, min=0.0, soft_max=0.5, step=1,
         precision=2, update=_on_blank_param,
         description="Espace entre l'empreinte et les dents, mesuré perpendiculairement à la dent")
+    relief_margin: bpy.props.FloatProperty(
+        name="Marge", subtype='DISTANCE', default=params.RELIEF_MARGIN, min=0.0, soft_max=1.0, step=5, precision=2,
+        description="Espace gardé autour des dents du bas pendant l'ouverture : nul en occlusion, il grandit avec "
+                    "l'ouverture jusqu'à cette valeur (l'empreinte fermée reste précise)")
+    show_relief: bpy.props.BoolProperty(
+        name="Montrer la zone allégée", default=True,
+        description="Colorer ce qui a été allégé pour l'ouverture : orange, ou rouge là où la plaque est devenue mince")
     centre: bpy.props.BoolProperty(
         name="Centrer entre les arcades", default=True,
         description="Chaque point cliqué est placé à mi-hauteur entre les faces occlusales du haut et du bas")

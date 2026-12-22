@@ -148,6 +148,18 @@ SPLINT_POINT_END = 4.0          # mm the splint reaches past the most distal cov
 SPLINT_RIM_MIN = 0.1            # mm kept on the outline where the teeth meet: a contact hole never cuts the wall (closed mesh)
 SPLINT_EDGE_ROUND = 1.0         # mm radius of the cap's rounded rim (top and bottom edges of the outline); 0 = sharp
 SPLINT_SPLINT_EDGE_ROUND = 0.4  # mm, the splint's rounded rim (surgeon 2026-11-13)
+RELIEF_MARGIN = 0.3             # mm around the lower teeth once open (surgeon 2026-12-21); none in occlusion
+RELIEF_RAMP = 2.0               # degrees of opening over which that margin grows
+RELIEF_STEP = 0.1               # degrees between two poses of the lower teeth while they touch the splint
+RELIEF_COARSE_STEP = 0.5        # degrees, once they are clear
+RELIEF_OPENING = 12.0           # degrees of opening checked
+RELIEF_TOUCH = 0.02             # mm: less than this is not a conflict
+RELIEF_KEEP = 0.3               # mm of splint the relief always leaves (where it was thinner: untouched)
+RELIEF_THIN = 0.8               # mm: left thinner than this by the relief = warning
+RELIEF_SEATED = 0.3             # mm: teeth this close under the splint are in their imprint
+RELIEF_SEATED_MIN = 0.10        # share of the underside in its imprint below which these are not its teeth
+RELIEF_OVERLAP_MAX = 0.02       # share of the underside inside the teeth above which they are not in place
+RELIEF_COLOURS = ((1.0, 0.55, 0.1, 0.85), (0.9, 0.1, 0.1, 0.9))      # relieved, relieved and thin
 SPLINT_WIRE_HOLE_DIAMETER = 1.5 # mm: holes for the osteosynthesis wire, through the buccal flange
 SPLINT_WIRE_HOLE_TEETH_GAP = 0.5  # mm of material at least between a wire hole and the teeth (either arch)
 SPLINT_WIRE_HOLE_WALL = 0.5     # mm of material at least between a wire hole and the splint's outer edge

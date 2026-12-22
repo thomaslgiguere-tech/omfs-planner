@@ -94,6 +94,9 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   intermediate.py            intermediate splint, mandible first: two locked arches of its own (shared mesh data), upper at
                              pre-op, lower with the operated mandible (opening live); first contact on the hinge arc,
                              gap / overlap; splint.py works on them; "Retour au plan" gives everything back
+  opening_relief.py          "Alléger pour l'ouverture": the lower teeth turned about the hinge axis by small steps, the
+                             splint's underside raised where they catch (margin growing with the opening), on a copy;
+                             relieved zone drawn in orange, left thin in red
   ortho_ui.py                "Ostéotomies orthognathiques", "Mouvement du Le Fort", "Rotation condylienne",
                              "Splint intermédiaire" and "Céphalométrie du plan" panels
   volume_scene.py            Segmentation workspace: a DentalSeg .nrrd (drag and drop) -> one live surface per

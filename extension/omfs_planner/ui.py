@@ -6,7 +6,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import analysis, crown_fusion, cylinders, distance_map, pins, guide_workshop, landmarks, installation, measure, model_base, new_case, screws, locking, movement, occlusion, occlusion_prepare, occlusion_segments, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, view
+from . import analysis, crown_fusion, cylinders, distance_map, pins, guide_workshop, landmarks, installation, measure, model_base, new_case, screws, locking, movement, occlusion, occlusion_prepare, occlusion_segments, occlusion_seating, opening_relief, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, view
 
 
 def draw_text(layout, context, text):
@@ -1131,6 +1131,26 @@ class OMFS_PT_splint(bpy.types.Panel):
                 row = col.row(align=True)
                 row.label(text=hole.name, icon='MESH_CYLINDER')
                 row.operator("omfs.remove_wire_hole", text="", icon='X').name = hole.name
+
+        if props.kind != 'CHAPE':
+            solid = opening_relief.target(context)
+            box = layout.box()
+            box.label(text="Ouverture de la mâchoire", icon='DRIVER_ROTATIONAL_DIFFERENCE')
+            draw_text(box, context, "La plaque fixée en haut, les dents du bas doivent sortir de leurs empreintes le long de "
+                                    "l'arc des condyles. Creuse le dessous là où ça accroche, sur une copie.")
+            col = box.column()
+            col.enabled = solid is not None
+            col.prop(props, "relief_margin")
+            done = opening_relief.info(solid)
+            col.operator("omfs.relieve_opening", text="Refaire l'allégement" if done else "Alléger pour l'ouverture",
+                         icon='FILE_REFRESH' if done else 'MOD_SMOOTH')
+            if solid is None:
+                box.label(text="Solidifiez d'abord la plaque", icon='INFO')
+            if done:
+                lines, warn = opening_relief.summary(solid)
+                for i, line in enumerate(lines):
+                    box.label(text=line, icon='ERROR' if warn and i >= 3 else 'CHECKMARK' if i == 0 else 'BLANK1')
+                box.prop(props, "show_relief")
 
         box = layout.box()
         box.label(text="5. Texte et vérification", icon='FONT_DATA')

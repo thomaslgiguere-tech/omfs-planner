@@ -1048,6 +1048,15 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
     from every tooth of either arch (across the insertion axis, over the splint's height), and 0.5 mm
     inside the outline. Dragged onto the teeth, the hole is pushed buccally until clear; if the flange
     is too narrow it turns red and cannot be fixed (widen the buccal margin). Green while it can be fixed.
+  - Opening relief *(done 2026-12-21)*: "Alléger pour l'ouverture", on the solid splint, final or intermediate. Wired
+    to the upper teeth, the splint must let the lower teeth out when the jaw opens; they go down and back along the
+    condyles' arc and catch on the lingual walls of their imprints. The opening is simulated about the hinge axis
+    (12° by steps of 0.1°) from where the lower teeth are, and the underside is raised only where they catch. Margin
+    0.3 mm once open, adjustable; none in occlusion, reached at 2° of opening, so the closed imprint keeps its fit.
+    At least 0.3 mm of splint is left; what becomes thinner than 0.8 mm is drawn in red with a warning (the rest of
+    the relieved zone in orange). On a copy ("... allégée"), the original kept, hidden; run again, it starts from the
+    original. Wire holes and texts are kept. Refused when the lower teeth are not in the splint's imprints.
+    Limit: a pure hinge rotation, the condyles' forward glide is not simulated.
 - Nuances: (add here)
 
 ## Model base: "Création de modèle (base)"
