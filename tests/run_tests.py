@@ -4570,7 +4570,7 @@ def test_ortho_osteotomies():
         for z in (-50.0, -70.0):                                                      # blue: buccal face (y = -7)
             ortho_osteotomy.add_split_point(scene, cut, Vector((sign * 25, -7.0, z)), Vector((0, 1, 0)))
         props = cut.omfs_ortho
-        assert props.nerve_found and abs(props.nerve_depth - 7.0) < 0.3, (props.nerve_found, props.nerve_depth)
+        assert props.stop == 'NERVE' and abs(props.depth - 7.0) < 0.3, (props.stop, props.depth)
         verts = np.array([v.co for v in cut.data.vertices])
         assert abs(verts[:, 1].min() - (-7 - params.ORTHO_BSSO_OUTSIDE)) < 1e-3, "starts 10 mm outside the bone"
         assert abs(verts[:, 1].max() - 0.0) < 0.3, "the buccal cut stops at the nerve"
@@ -4582,6 +4582,32 @@ def test_ortho_osteotomies():
         assert len(ortho_osteotomy.vertical_points(cut)) == 2 and len(ortho_osteotomy.front_points(cut)) == 2
         verts = np.array([v.co for v in cut.data.vertices])
         assert verts[:, 1].max() > 7 + 2, "past the lingual cortex"
+    # The buccal cut stops 2 mm lateral to the lower teeth, in its plane, when they come before the nerve (surgeon,
+    # 2026-12-21); the upper teeth don't count, and the pre-op position does.
+    settings = scene.omfs_ortho_scene
+    right_cut = ortho_osteotomy.find_cut(scene, 'BSSO_R')
+    props = right_cut.omfs_ortho
+    tooth = dense_box("Dents du bas", 'TEETH', (-25, 1, -52), (8, 8, 16))                  # its lateral face at y = -3
+    upper = dense_box("Dents du haut", 'TEETH', (-25, 0, -46), (8, 12, 6))                 # further out: ignored
+    bpy.context.view_layer.update()
+    ortho_osteotomy.rebuild_sheet(right_cut)
+    assert props.stop == 'TEETH' and abs(props.depth - 2.0) < 1e-3, (props.stop, props.depth)
+    assert 0 <= props.teeth_gap <= 2.0 + 1e-3
+    settings.teeth_distance = 3.0                                                          # redrawn at once
+    assert abs(props.depth - 1.0) < 1e-3
+    settings.teeth_distance = 5.0
+    assert props.stop == 'CLOSE' and abs(props.depth - params.ORTHO_BSSO_MIN_DEPTH) < 1e-6
+    settings.teeth_distance = params.ORTHO_BSSO_TEETH_DISTANCE
+    settings.split_stop = 'NERVE'
+    assert props.stop == 'NERVE' and abs(props.depth - 7.0) < 0.3
+    settings.split_stop = 'TEETH'
+    tooth.location.y += 8.0                                                                # teeth deeper than the nerve
+    bpy.context.view_layer.update()
+    ortho_osteotomy.rebuild_sheet(right_cut)
+    assert props.stop == 'NERVE', "the first met going in"
+    for obj in (tooth, upper):
+        bpy.data.objects.remove(obj)
+    ortho_osteotomy.rebuild_sheet(right_cut)
     pieces, warning = ortho_osteotomy.separate(bpy.context, mandible)
     assert warning is None, warning
     names = sorted(p.name for p in pieces)

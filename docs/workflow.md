@@ -555,9 +555,11 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
     palatine foramina; AMASSS has no pterygoid model): PTM is clicked, once, for the analysis and the cut.
   - BSSO (surgeon, 2026-11-17, second version; the closed curve was dropped). Side view: two blue clicks on the
     buccal cortex set the anterior vertical cut. A first plane goes from 10 mm outside the bone into it along the
-    view, over the whole height of the bone, and stops automatically at the nerve canal's depth (the NERVE object:
-    the first canal met going in, within 3 mm of the cut's plane; 6 mm if none, flagged in the panel): the buccal
-    cortex only. Then orange clicks posteriorly: the cut turns at the canal (an acute angle to start with) and follows
+    view, over the whole height of the bone, and stops automatically (surgeon, 2026-12-21: never into a tooth, as in
+    surgery) 2 mm lateral to the lower teeth, measured in the cut's own plane (adjustable in the panel, value to be
+    settled by tests), or at the nerve canal's depth if it comes first (the NERVE object: the first canal met going
+    in, within 3 mm of the cut's plane). "Nerf" ignores the teeth. 6 mm if neither is found, flagged in the panel,
+    which also gives the nearest tooth to the whole path. Then orange clicks posteriorly: the cut turns there (an acute angle to start with) and follows
     a smooth curve through them, keeping the same vertical direction, 6 mm past the last one so it exits the lingual
     cortex. At each point it spans the bone there + 5 mm above and below. Points move with G. Exact course not
     critical (surgeon): it must separate the segments, quickly. Scan 1 (blue points between the first and second

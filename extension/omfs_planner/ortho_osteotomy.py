@@ -14,8 +14,9 @@ touched (CBCT data): it is only hidden, and "Réunir" brings it back.
 
 BSSO (surgeon, 2026-11-17, second version): two blue clicks on the buccal cortex, in the view that looks into the
 bone, set the anterior vertical cut. A first plane goes from 10 mm outside the bone into it, along the view, through
-the whole height of the bone, and stops at the depth of the nerve canal (the NERVE object, found automatically: the
-buccal cortex only). From there the cut turns (an acute angle to start with) and follows a curve through orange
+the whole height of the bone, and stops 2 mm (adjustable) lateral to the lower teeth, measured in that plane, or at the
+depth of the nerve canal (the NERVE object, found automatically) if it comes first (surgeon, 2026-12-21: never into a
+tooth); or, by choice, at the nerve alone. From there the cut turns (an acute angle to start with) and follows a curve through orange
 points clicked posteriorly, keeping the same vertical direction, until it exits the lingual cortex. Its exact course
 is not critical to the outcome (surgeon): it must separate the segments, quickly.
 
@@ -45,6 +46,11 @@ NAMES = {'LEFORT': "Trait Le Fort I", 'BSSO_R': "Trait BSSO droite", 'BSSO_L': "
 SHEET_COLOUR = (1.0, 0.85, 0.1, 0.45)
 FRONT_COLOUR, STOP_COLOUR = (1.0, 0.75, 0.0, 1.0), (0.2, 0.8, 1.0, 1.0)
 STOPS = (('R', "droit"), ('L', "gauche"))   # Le Fort I posterior stops, at the pterygomaxillary junctions
+SPLIT_STOPS = (
+    ('TEETH', "Dents", "Le trait vertical s'arrête à la distance choisie en dehors des dents du bas, ou au nerf s'il est "
+                       "rencontré avant"),
+    ('NERVE', "Nerf", "Le trait vertical s'arrête au nerf alvéolaire inférieur, sans tenir compte des dents"),
+)
 SPLIT_KINDS = {'BSSO_R', 'BSSO_L'}   # vertical buccal cut + curve; the others: a line pushed along the view
 
 
@@ -295,6 +301,53 @@ def sheet_rows(cut):
     return rows
 
 
+def preop_points(scene, obj, origin):
+    """The mesh's vertices (n, 3) from origin, where the bone is cut: before any planned movement."""
+    co = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get("co", co)
+    m = np.array(movement.preop_matrix(scene, obj))
+    return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3] - origin
+
+
+def lower_teeth(scene):
+    """The teeth objects, the upper jaw's left out (by name, as for the splints)."""
+    from . import splint
+    return [o for o in scene.objects if o.type == 'MESH' and o.omfs.role == 'TEETH'
+            and not any(w in o.name.lower() for w in splint.JAW_WORDS['UPPER'])]
+
+
+def teeth_section(scene, origin, down, into, along, height):
+    """(depth where the buccal cut's plane first meets a lower tooth or None, the teeth seen from above (n, 2: into,
+    along)). The depth is exact: the teeth's edges crossed by the plane, within the cut's height."""
+    margin = params.ORTHO_BSSO_TEETH_HEIGHT
+    crossings, seen = [np.zeros(0)], [np.zeros((0, 2))]
+    for obj in lower_teeth(scene):
+        q = preop_points(scene, obj, origin) @ np.column_stack((down, into, along))
+        level = (q[:, 0] > -margin) & (q[:, 0] < height + margin)
+        seen.append(q[level, 1:])
+        edges = np.empty(len(obj.data.edges) * 2, np.int32)
+        obj.data.edges.foreach_get("vertices", edges)
+        a, b = q[edges[::2]], q[edges[1::2]]
+        cross = (a[:, 2] < 0) != (b[:, 2] < 0)
+        a, b = a[cross], b[cross]
+        p = a + (a[:, 2] / (a[:, 2] - b[:, 2]))[:, None] * (b - a)
+        crossings.append(p[(p[:, 0] > -margin) & (p[:, 0] < height + margin) & (p[:, 1] > -params.ORTHO_BSSO_OUTSIDE), 1])
+    crossings = np.concatenate(crossings)
+    return (float(crossings.min()) if len(crossings) else None), np.vstack(seen)
+
+
+def path_gap(path, points):
+    """Smallest distance (mm) between a polyline (k, 2) and points (n, 2); -1 without points."""
+    if not len(points):
+        return -1.0
+    best = np.inf
+    for a, b in zip(path[:-1], path[1:]):
+        d = b - a
+        t = np.clip((points - a) @ d / max(d @ d, 1e-12), 0, 1)
+        best = min(best, np.linalg.norm(points - a - t[:, None] * d, axis=1).min())
+    return float(best)
+
+
 def nerve_depth(scene, origin, down, into, along, height):
     """How deep (mm, along `into` from origin) the nerve canal lies at the buccal cut: the centre of the first canal
     met going in (NERVE objects' vertices within ORTHO_BSSO_NERVE_BAND of the cut's plane, within its height + 10 mm,
@@ -302,10 +355,7 @@ def nerve_depth(scene, origin, down, into, along, height):
     found = []
     for obj in scene.objects:
         if obj.type == 'MESH' and obj.omfs.role == 'NERVE':
-            co = np.empty(len(obj.data.vertices) * 3)
-            obj.data.vertices.foreach_get("co", co)
-            m = np.array(obj.matrix_world)
-            co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3] - origin
+            co = preop_points(scene, obj, origin)
             h = co @ down
             near = (np.abs(co @ along) < params.ORTHO_BSSO_NERVE_BAND) & (co @ into > 0) & (h > -10) & (h < height + 10)
             found.append(co[near] @ into)
@@ -316,10 +366,27 @@ def nerve_depth(scene, origin, down, into, along, height):
     return float(first.mean())
 
 
+def split_stop(scene, origin, down, into, along, height):
+    """(depth, which stop: 'TEETH', 'NERVE', 'CLOSE' or 'NONE', the teeth seen from above) of the buccal cut. By default
+    the first met going in: the chosen distance lateral to the teeth, or the nerve. 'CLOSE': the teeth are too near the
+    cortex for that distance, the cut keeps its minimum depth."""
+    props = scene.omfs_ortho_scene
+    nerve = nerve_depth(scene, origin, down, into, along, height)
+    tooth, seen = teeth_section(scene, origin, down, into, along, height)
+    if props.split_stop == 'TEETH' and tooth is not None:
+        depth = tooth - props.teeth_distance
+        if nerve is None or depth < nerve:
+            shallow = depth < params.ORTHO_BSSO_MIN_DEPTH
+            return (params.ORTHO_BSSO_MIN_DEPTH if shallow else depth), ('CLOSE' if shallow else 'TEETH'), seen
+    if nerve is not None:
+        return nerve, 'NERVE', seen
+    return params.ORTHO_BSSO_DEFAULT_DEPTH, 'NONE', seen
+
+
 def split_rows(cut):
     """(top row, bottom row) of the BSSO cut (world), or None before the two blue points. Frame: down (blue point 1
     to 2), into (the view's direction, square to it), along (the third). The path, seen from above: from
-    ORTHO_BSSO_OUTSIDE outside the bone straight in to the nerve canal's depth (the buccal vertical cut), then the
+    ORTHO_BSSO_OUTSIDE outside the bone straight in to its stop (split_stop: the buccal vertical cut), then the
     smooth curve through the orange points, ORTHO_BSSO_EXIT past the last one. At each point of the path the cut
     spans the bone there, + ORTHO_BSSO_HEIGHT_MARGIN above and below, always along `down`."""
     vertical = vertical_points(cut)
@@ -335,23 +402,22 @@ def split_rows(cut):
         return None
     into /= np.linalg.norm(into)
     along = np.cross(down, into)
-    depth = nerve_depth(scene, top, down, into, along, float(np.linalg.norm(bottom - top)))
     props = cut.omfs_ortho
-    props.nerve_found = depth is not None
-    props.nerve_depth = depth if depth is not None else params.ORTHO_BSSO_DEFAULT_DEPTH
-    corner = top + into * props.nerve_depth
+    props.depth, props.stop, teeth = split_stop(scene, top, down, into, along, float(np.linalg.norm(bottom - top)))
+    corner = top + into * props.depth
     flat = [corner]
     for p in front_points(cut):
         q = np.array(p.matrix_world.translation)
         flat.append(q - ((q - top) @ down) * down)                   # same vertical direction: seen from above
     step = params.ORTHO_BSSO_SPACING
     outside = top - into * params.ORTHO_BSSO_OUTSIDE
-    n = max(2, int(np.ceil((params.ORTHO_BSSO_OUTSIDE + props.nerve_depth) / step)) + 1)
+    n = max(2, int(np.ceil((params.ORTHO_BSSO_OUTSIDE + props.depth) / step)) + 1)
     path = list(outside + np.linspace(0, 1, n)[:, None] * (corner - outside))
     if len(flat) > 1:
         curve = extend(smooth_line(np.array(flat), params.ORTHO_SMOOTH_STEPS * 2), params.ORTHO_BSSO_EXIT)[1:]
         path += list(curve[1:])
     path = np.array(path)
+    props.teeth_gap = path_gap((path - top) @ np.column_stack((into, along)), teeth)
     # the bone's height around each point of the path, along `down`
     source = props.source
     co = np.empty(len(source.data.vertices) * 3)
@@ -584,6 +650,8 @@ def separate(context, source):
     previous = {movement.preset_of(o): movement.remember(o) for o in pieces_of(scene, source)
                 if movement.is_segment(o)}   # a planned movement survives re-separating
     rejoin(scene, source)
+    for cut in found:
+        rebuild_sheet(cut)   # what is drawn is what cuts (teeth, nerve or settings changed since)
     cutters = cutter_slabs(found)
     mesh = boolean_cut(context, source, cutters)
     bpy.data.meshes.remove(cutters)
@@ -892,8 +960,9 @@ class OMFS_OrthoCut(bpy.types.PropertyGroup):
     kind: bpy.props.StringProperty()
     source: bpy.props.PointerProperty(type=bpy.types.Object)
     direction: bpy.props.FloatVectorProperty(size=3)
-    nerve_depth: bpy.props.FloatProperty()     # BSSO: mm the buccal cut goes in (to the nerve canal)
-    nerve_found: bpy.props.BoolProperty()
+    depth: bpy.props.FloatProperty()           # BSSO: mm the buccal cut goes in
+    stop: bpy.props.StringProperty()           # what stops it (split_stop); empty: drawn before the teeth rule
+    teeth_gap: bpy.props.FloatProperty()       # mm from the whole path to the nearest lower tooth, from above; -1: no teeth
 
 
 def _default(scene, name):
@@ -901,11 +970,23 @@ def _default(scene, name):
     return obj if obj is not None and obj.type == 'MESH' else None
 
 
+def _on_split_stop(_self, context):
+    for cut in cuts(context.scene):
+        if is_split(cut):
+            rebuild_sheet(cut)
+
+
 class OMFS_OrthoScene(bpy.types.PropertyGroup):
     maxilla: bpy.props.PointerProperty(name="Maxillaire", type=bpy.types.Object, poll=_is_bone,
                                        description="L'os coupé par le Le Fort I (ex. « Maxillaire » de la segmentation)")
     mandible: bpy.props.PointerProperty(name="Mandibule", type=bpy.types.Object, poll=_is_bone,
                                         description="L'os coupé par les BSSO")
+    split_stop: bpy.props.EnumProperty(name="Arrêt du trait vertical", items=SPLIT_STOPS, default='TEETH',
+                                       update=_on_split_stop)
+    teeth_distance: bpy.props.FloatProperty(
+        name="Distance aux dents (mm)", default=params.ORTHO_BSSO_TEETH_DISTANCE, min=0.0, max=10.0, step=10, precision=1,
+        update=_on_split_stop,
+        description="Le trait vertical des BSSO s'arrête à cette distance en dehors des dents, mesurée dans son plan")
 
 
 classes = (OMFS_OrthoCut, OMFS_OrthoScene, OMFS_OT_ortho_draw, OMFS_OT_ortho_stop, OMFS_OT_ortho_remove, OMFS_OT_ortho_separate,

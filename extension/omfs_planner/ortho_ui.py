@@ -8,6 +8,22 @@ from . import ortho_osteotomy as ortho
 from .ui import draw_segment_header, draw_soft_tissue, draw_text
 
 
+def draw_split_stop(col, scene, p):
+    """What stops the BSSO's vertical cut, and how close the whole path comes to the teeth."""
+    text = {'TEETH': f"Arrêt en dehors des dents : {p.depth:.1f} mm de profondeur",
+            'NERVE': f"Arrêt au nerf : {p.depth:.1f} mm de profondeur",
+            'CLOSE': f"Dents trop près de la corticale : {p.depth:.1f} mm au minimum",
+            'NONE': f"Ni dents ni nerf trouvés : {p.depth:.1f} mm par défaut",
+            '': "Ancien tracé : bougez un point ou la distance"}[p.stop]
+    row = col.row()
+    row.alert = p.stop not in ('TEETH', 'NERVE')
+    row.label(text=text, icon='ERROR' if row.alert else 'CHECKMARK')
+    if p.stop and p.teeth_gap >= 0:
+        row = col.row()
+        row.alert = p.teeth_gap < scene.omfs_ortho_scene.teeth_distance / 2
+        row.label(text=f"Dent la plus proche du trait : {p.teeth_gap:.1f} mm", icon='ERROR' if row.alert else 'BLANK1')
+
+
 def draw_cut(layout, context, kind, label):
     scene = context.scene
     cut = ortho.find_cut(scene, kind)
@@ -21,10 +37,8 @@ def draw_cut(layout, context, kind, label):
             col.label(text=f"{len(ortho.vertical_points(cut))} points bleus (trait vertical) · "
                            f"{len(ortho.front_points(cut))} orange (G pour déplacer)", icon='BLANK1')
             p = cut.omfs_ortho
-            row = col.row()
-            row.alert = not p.nerve_found
-            row.label(text=f"Arrêt au nerf : {p.nerve_depth:.1f} mm" if p.nerve_found else
-                      f"Canal du nerf introuvable : {p.nerve_depth:.1f} mm par défaut", icon='CHECKMARK' if p.nerve_found else 'ERROR')
+            if len(ortho.vertical_points(cut)) == 2:
+                draw_split_stop(col, scene, p)
         else:
             col.label(text=f"{len(ortho.front_points(cut))} points (orange, G pour déplacer)", icon='BLANK1')
             col.label(text="Stops postérieurs (jonction ptérygo-maxillaire) :")
@@ -58,7 +72,7 @@ class OMFS_PT_ortho_osteotomy(bpy.types.Panel):
                                    "les repères PTM D / G, s'ils sont placés, sont les stops postérieurs (sinon un "
                                    "clic de chaque côté à la jonction ptérygo-maxillaire, stops bleus) : la "
                                    "coupe s'y arrête et descend à 90°. BSSO : vue de côté, 2 points bleus sur la "
-                                   "corticale vestibulaire (trait vertical, jusqu'au nerf), puis des points orange "
+                                   "corticale vestibulaire (trait vertical, arrêté en dehors des dents ou au nerf), puis des points orange "
                                    "vers l'arrière jusqu'au cortex lingual.")
         for which, label, kinds in (('MAXILLA', "Maxillaire", (('LEFORT', "Le Fort I"),)),
                                     ('MANDIBLE', "Mandibule", (('BSSO_R', "BSSO droite"), ('BSSO_L', "BSSO gauche")))):
@@ -68,6 +82,12 @@ class OMFS_PT_ortho_osteotomy(bpy.types.Panel):
             row.prop(scene.omfs_ortho_scene, "maxilla" if which == 'MAXILLA' else "mandible", text=label)
             if source is not None and getattr(scene.omfs_ortho_scene, "maxilla" if which == 'MAXILLA' else "mandible") is None:
                 box.label(text=f"→ {source.name}", icon='BLANK1')
+            if which == 'MANDIBLE':
+                settings = scene.omfs_ortho_scene
+                box.label(text="Arrêt du trait vertical (BSSO) :")
+                box.row(align=True).prop(settings, "split_stop", expand=True)
+                if settings.split_stop == 'TEETH':
+                    box.prop(settings, "teeth_distance")
             for kind, text in kinds:
                 draw_cut(box, context, kind, text)
             pieces = ortho.pieces_of(scene, source) if source is not None else []

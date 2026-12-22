@@ -82,7 +82,7 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
   print_ui.py                "Imprimer" panel (OMFS tab) and the "Impression" tab of the print scene
   ortho_osteotomy.py         Le Fort I and mandibular (BSSO) cuts: Le Fort, clicked points pushed into a cutting sheet
                              along the view up to two pterygomaxillary stops, then down at 90°; BSSO, a buccal vertical cut
-                             (2 clicks) down to the nerve canal, then a curve (clicks) to the lingual cortex; then the bone (a copy) split into
+                             (2 clicks) stopped 2 mm lateral to the teeth or at the nerve, then a curve (clicks) to the lingual cortex; then the bone (a copy) split into
                              distal / proximal segments; separate from the genioplasty plane (osteotomy.py)
   ortho_movement.py          Le Fort I movement: maxilla + upper teeth as one block (followers), tracked points
                              (ANS, A, upper incisor, PNS), occlusal plane vs Frankfort
