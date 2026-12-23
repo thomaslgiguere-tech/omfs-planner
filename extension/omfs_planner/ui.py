@@ -1207,12 +1207,25 @@ def draw_text_tool(layout, context, part):
     result = text_labels.last_check(part)
     if result:
         ok = result["open_edges"] == 0 and result["volume"] > 0
-        col.label(text="Maillage fermé" if ok else f"{result['open_edges']} arêtes ouvertes",
-                  icon='CHECKMARK' if ok else 'ERROR')
+        before = result.get("open_before", result["open_edges"])
+        if ok or not result["open_edges"]:
+            col.label(text="Maillage fermé" if ok else "Maillage à l'envers (volume négatif)",
+                      icon='CHECKMARK' if ok else 'ERROR')
+        else:
+            if before:
+                col.label(text=f"{before} arêtes ouvertes d'origine", icon='ERROR')
+            if result["open_edges"] > before:
+                col.label(text=f"{result['open_edges'] - before} arêtes ouvertes par le texte", icon='ERROR')
+            elif result["open_edges"] < before:
+                col.label(text=f"{result['open_edges']} avec le texte", icon='INFO')
+            elif result["texts"]:
+                col.label(text="Aucune ouverture due au texte", icon='CHECKMARK')
         if result.get("thinnest") is not None:
             col.label(text=f"Épaisseur min. {result['thinnest']:.2f} mm", icon='INFO')
         for x in result["texts"]:
-            if x["wall"] is not None:
+            if not x.get("written", True):
+                col.label(text=f"{x['name']}: rien d'écrit sur la pièce", icon='ERROR')
+            elif x["wall"] is not None:
                 good = x["wall"] >= params.PRINT_MIN_WALL
                 col.label(text=f"{x['name']}: {x['wall']:.2f} mm sous la gravure",
                           icon='CHECKMARK' if good else 'ERROR')

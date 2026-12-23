@@ -3395,8 +3395,13 @@ def test_text_on_a_part_with_openings():
         label.omfs_text.mode = 'EMBOSS'
         embossed = measure(part)
         assert embossed[0] == opened and embossed[1] > before[1] + 1.0, (name, before, embossed)
+        check = text_labels.print_check(part, bpy.context.evaluated_depsgraph_get())
+        assert (check["open_before"], check["open_edges"], check["ok"]) == (opened, opened, not opened), check
+        assert check["texts"][0]["written"] and part.modifiers[0].show_viewport, check
         if opened:
             part.modifiers[0].solver = 'MANIFOLD'      # a text placed before this fix: right again once edited
+            check = text_labels.print_check(part, bpy.context.evaluated_depsgraph_get())
+            assert not check["texts"][0]["written"] and not check["ok"], "nothing written: said"
             label.omfs_text.depth = 0.5
         else:
             pierce(part)                               # the part's surface changed

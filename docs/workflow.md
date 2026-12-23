@@ -1173,7 +1173,9 @@ relief)" (text_labels.py), also drawn as step 5 of the splint panel:
 - the texts on the part are listed (click to edit, trash to remove); a text follows its part when it
   is rebuilt (splint blank, dental model made again);
 - a part with small openings takes text too (surgeon, 2026-12-22): the Boolean solver is Manifold on a closed part,
-  Exact on an open one (slower), chosen again each time the text or the part's surface changes;
+  Exact on an open one (slower), chosen again each time the text or the part's surface changes. "Vérifier" still
+  says "À corriger" for an open part, but counts the openings it had apart from those the text made, and flags a
+  text that changed nothing;
 - generic print check (closed mesh with every modifier applied: text, pins, tubes, bar...; material
   left under each engraving >= 0.5 mm; letters >= 2 mm) and STL export with every modifier applied;
 - case1 (separate Blender): "SC BAS" engraved under the lower model's base (6.6 mm left under the

@@ -291,21 +291,44 @@ def wall_under(label):
     return thinnest
 
 
-def print_check(part, depsgraph):
-    """Checks on the part as it will be printed (every modifier applied): closed mesh, material left
-    under each engraving, letter size. Stored on the part."""
+def printed_state(part, depsgraph):
+    """(open edges, volume, vertices, faces) of the part with its modifiers applied."""
+    depsgraph.update()
     evaluated = part.evaluated_get(depsgraph)
-    mesh = evaluated.to_mesh()
     bm = bmesh.new()
-    bm.from_mesh(mesh)
-    open_count = sum(1 for e in bm.edges if not e.is_manifold)
-    volume = bm.calc_volume(signed=True)
+    bm.from_mesh(evaluated.to_mesh())
+    state = (sum(1 for e in bm.edges if not e.is_manifold), bm.calc_volume(signed=True), len(bm.verts), len(bm.faces))
     bm.free()
     evaluated.to_mesh_clear()
-    texts = [{"name": label.name, "height": label.omfs_text.letter_height, "wall": wall_under(label)}
-             for label in labels_on(part)]
-    result = {"open_edges": open_count, "volume": volume, "texts": texts}
-    result["ok"] = (open_count == 0 and volume > 0
+    return state
+
+
+def print_check(part, depsgraph):
+    """Checks on the part as it will be printed (every modifier applied): closed mesh, material left
+    under each engraving, letter size. The texts are switched off, then on again one by one: the openings the
+    part had without them, and any text that changes nothing. Stored on the part."""
+    mods = [m for m in part.modifiers if m.type == 'BOOLEAN' and is_label(m.object)]
+    shown = [m.show_viewport for m in mods]
+    written = {}
+    try:
+        for mod in mods:
+            mod.show_viewport = False
+        state = printed_state(part, depsgraph)
+        open_before = state[0]
+        for mod, show in zip(mods, shown):
+            previous = state
+            if show:
+                mod.show_viewport = True
+                state = printed_state(part, depsgraph)
+            written[mod.object.name] = state != previous
+    finally:
+        for mod, show in zip(mods, shown):
+            mod.show_viewport = show
+    open_count, volume = state[:2]
+    texts = [{"name": label.name, "height": label.omfs_text.letter_height, "wall": wall_under(label),
+              "written": written[label.name]} for label in labels_on(part)]
+    result = {"open_edges": open_count, "open_before": open_before, "volume": volume, "texts": texts}
+    result["ok"] = (open_count == 0 and volume > 0 and all(x["written"] for x in texts)
                     and all(x["wall"] is None or x["wall"] >= params.PRINT_MIN_WALL for x in texts)
                     and all(x["height"] >= params.TEXT_MIN_HEIGHT for x in texts))
     part["omfs_check"] = json.dumps(result)
