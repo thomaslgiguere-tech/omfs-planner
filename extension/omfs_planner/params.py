@@ -251,6 +251,7 @@ CASE_LANDMARKS_FAR = 15.0       # mm: AI landmarks farther than this from the bo
 VOL_HU_SMOOTH = 17              # smoothing passes by default of that single solid (like the bone)
 VOL_PICK_RADIUS = 4             # voxels: a click this close to a piece picks it
 VOL_UPDATE_DELAY = 0.3          # s without touching a setting before the surface is recomputed
+VOL_FUSION_TIMEOUT = 900        # s, the mandible redrawn from the CBCT (30-70 s on the M5 Pro)
 VOL_EXPECTED_PIECES = {"Maxillaire": 1, "Mandibule": 1, "Canal mandibulaire": 2}   # more than this: a warning
 
 # Orthognathic osteotomies (ortho_osteotomy.py): Le Fort I and mandibular (BSSO) cut lines, then separation

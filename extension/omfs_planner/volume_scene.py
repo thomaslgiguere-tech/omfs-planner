@@ -61,6 +61,10 @@ class Volume:
         self.grayscale = grayscale
         self.probabilities = data.ndim == 4
         self.undo = []          # [(structure index or None, slices, saved voxels)] of the last correction
+        self.changes = 0        # corrections made or undone so far
+        self.fusion = None      # the undo entry of the mandible redrawn from the CBCT (mandible_fusion.py)
+        self.report = None      # its threshold and volumes
+        self.message = ""       # why it failed
 
     @property
     def shape(self):
@@ -116,16 +120,17 @@ def read_nrrd(path):
     return Volume(data, directions, origin, str(path))
 
 
-def write_nrrd(path, volume):
-    """Write a Volume as a gzip NRRD (tests, and saving a corrected segmentation)."""
+def write_nrrd(path, volume, compress=True):
+    """Write a Volume as an NRRD, gzip or raw (tests, and the voxels given to mandible_hu.py)."""
     data = volume.data
     spatial = " ".join("(%r,%r,%r)" % tuple(float(v) for v in row) for row in volume.directions)
     lines = ["NRRD0005", "type: uint8", f"dimension: {data.ndim}", "space: left-posterior-superior",
              "sizes: " + " ".join(str(s) for s in data.shape),
              "space directions: " + ("none " if data.ndim == 4 else "") + spatial,
-             "kinds: " + ("list " if data.ndim == 4 else "") + "domain domain domain", "encoding: gzip",
+             "kinds: " + ("list " if data.ndim == 4 else "") + "domain domain domain", f"encoding: {'gzip' if compress else 'raw'}",
              "space origin: (%r,%r,%r)" % tuple(float(v) for v in volume.origin)]
-    Path(path).write_bytes(("\n".join(lines) + "\n\n").encode() + gzip.compress(data.tobytes(order='F'), 1))
+    body = data.tobytes(order='F')
+    Path(path).write_bytes(("\n".join(lines) + "\n\n").encode() + (gzip.compress(body, 1) if compress else body))
 
 
 _volumes = {}     # scene name -> Volume (memory only)
@@ -293,6 +298,10 @@ class OMFS_VolumeSettings(bpy.types.PropertyGroup):
         name="Donner à", description="Ce que devient le morceau cliqué",
         items=[(str(i), name, "") for i, (name, _role, _colour) in enumerate(STRUCTURES)] + [('DELETE', "Supprimer", "Le morceau disparaît")],
         default='1')
+    mandible_hu: bpy.props.FloatProperty(
+        name="Seuil (HU)", default=params.VOL_HU_THRESHOLD, soft_min=-1000.0, soft_max=3000.0, step=1000, precision=0,
+        description="Unités Hounsfield à partir desquelles le CBCT est de l'os, pour la mandibule. Trouvé dans l'image la "
+                    "première fois ; plus bas, la mandibule grossit, plus haut, elle s'amincit. Puis « Recalculer »")
 
 
 def volume_scene():
@@ -506,6 +515,9 @@ class OMFS_OT_volume_open(bpy.types.Operator):
             bpy.ops.object.mode_set(mode='OBJECT')
         scene = make_scene(context, volume)
         show(context, scene)
+        if not bpy.app.background:
+            from . import mandible_fusion
+            mandible_fusion.start_if_ready(scene)
         kind = "probabilités" if volume.probabilities else "étiquettes (surface en escalier: lissage activé)"
         self.report({'INFO'}, f"Segmentation ouverte: {kind}")
         return {'FINISHED'}
@@ -641,6 +653,7 @@ def reassign(volume, k, threshold, ijk, target, box=None):
         saved = [(None, volume.data[slices].copy())]
         volume.data[slices][piece] = 0 if target is None else target + 1
     volume.undo.append((slices, saved))
+    volume.changes += 1
     return float(piece.sum()) * voxel
 
 
@@ -649,6 +662,7 @@ def undo(volume):
     if not volume.undo:
         return []
     slices, saved = volume.undo.pop()
+    volume.changes += 1
     touched = []
     for k, voxels in saved:
         if k is None:
@@ -753,7 +767,7 @@ def correct(scene, obj, location, target):
 
 
 class OMFS_OT_volume_undo(bpy.types.Operator):
-    """Annuler la dernière correction (réattribution ou suppression d'un morceau)"""
+    """Annuler la dernière correction (réattribution ou suppression d'un morceau, mandibule ajustée au CBCT)"""
     bl_idname = "omfs.volume_undo"
     bl_label = "Annuler la dernière correction"
 

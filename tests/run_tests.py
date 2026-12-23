@@ -29,7 +29,7 @@ from mathutils.bvhtree import BVHTree  # noqa: E402
 import bmesh  # noqa: E402
 from omfs_planner import locking  # noqa: E402
 from omfs_planner import crown_fusion, measure, occlusion_prepare, occlusion_segments, occlusion_segment_seat, ortho_movement  # noqa: E402
-from omfs_planner import analysis, point_balls, soft_tissue, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, ortho_osteotomy, new_case, installation  # noqa: E402
+from omfs_planner import analysis, point_balls, soft_tissue, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, mandible_fusion, ortho_osteotomy, new_case, installation  # noqa: E402
 
 omfs_planner.register()
 
@@ -4167,6 +4167,96 @@ def test_volume_segmentation_workspace():
     assert sum(1 for o in plan.objects if o.omfs.made_by == "Segmentation" and o.name.startswith("Mandibule")) == 1
     for obj in [o for o in plan.objects if o.omfs.made_by == "Segmentation"]:
         bpy.data.objects.remove(obj)
+    for obj in list(scene.objects):
+        bpy.data.objects.remove(obj)
+    bpy.data.scenes.remove(scene)
+
+
+def test_mandible_from_hounsfield():
+    """Segmentation workspace: the mandible redrawn from the CBCT (a stand-in mandible_hu.py here; its own rules:
+    tests/test_mandible_hu.py). Started only for the segmentation's own CBCT, on the voxels as corrected, one
+    correction to undo; again with another threshold, it starts from the AI's mandible; a piece corrected
+    meanwhile restarts it; an error leaves everything as it was."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    saved = new_case.segmentation_python, new_case.segmentation_folder
+    kept = case.cbct, case.segmentation_file, case.result
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        path, data, _directions, _origin = synthetic_segmentation(folder)
+        cbct, other, tools = folder / "synthetic", folder / "someone_else", folder / "tools"
+        for made in (cbct, other, tools):
+            made.mkdir()
+        (tools / "mandible_hu.py").write_text(             # map 1 gets the first voxels of the volume (HU / 100)
+            "import json, sys\n"
+            "given, out = sys.argv[2], sys.argv[4]\n"
+            "hu = float(sys.argv[6]) if len(sys.argv) > 6 else 400.0\n"
+            "if hu > 2000: sys.exit('Le CBCT et la segmentation ne vont pas ensemble')\n"
+            "raw = open(given, 'rb').read()\n"
+            "end = raw.index(b'\\n\\n') + 2\n"
+            "body = bytearray(raw[end:])\n"
+            "for i in range(int(hu / 100)): body[5 * i + 1] = 255\n"
+            "open(out, 'wb').write(raw[:end] + body)\n"
+            "print('lecture du CBCT')\n"
+            "print(json.dumps(dict(seuil=hu, volume_ia=1, volume=2, ajoute=1, retire=0, repris_au_maxillaire=0)))\n")
+        new_case.segmentation_python = lambda: Path(sys.executable)
+        new_case.segmentation_folder = lambda: tools
+
+        def finish():
+            while mandible_fusion.running():
+                mandible_fusion._Job.thread.join(timeout=60)
+                mandible_fusion.poll()
+
+        try:
+            case.cbct, case.segmentation_file, case.result = "", "", ""
+            bpy.ops.omfs.volume_open(filepath=str(path))
+            scene = volume_scene.volume_scene()
+            volume = volume_scene.volume_of(scene)
+            assert "CBCT introuvable" in mandible_fusion.problem(scene)
+            case.cbct = str(other)
+            assert not mandible_fusion.start_if_ready(scene), "another CBCT: never by itself"
+            case.cbct = str(cbct)
+            assert mandible_fusion.start_if_ready(scene) and mandible_fusion.running(volume)
+            finish()
+            assert mandible_fusion.applied(volume) and volume.message == "", volume.message
+            assert (volume.data[1, :4, 0, 0] == 255).all() and volume.data[1, 4, 0, 0] == data[1, 4, 0, 0]
+            assert (volume.data[[0, 2, 3, 4]] == data[[0, 2, 3, 4]]).all()
+            assert scene.omfs_volume.mandible_hu == 400.0 and len(volume.undo) == 1
+
+            scene.omfs_volume.mandible_hu = 200.0                # less bone: what 400 HU added goes away
+            with bpy.context.temp_override(scene=scene):
+                bpy.ops.omfs.mandible_fusion()
+            finish()
+            assert (volume.data[1, :2, 0, 0] == 255).all() and volume.data[1, 2, 0, 0] == data[1, 2, 0, 0]
+            assert len(volume.undo) == 1, "replaced, not piled up"
+
+            volume_scene.undo(volume)
+            assert (volume.data == data).all() and not mandible_fusion.applied(volume), "the AI's mandible is back"
+
+            mandible_fusion.start(scene, 300.0)                  # a piece corrected while it computes
+            glued = volume.to_world((28.0, 14.0, 11.0))
+            assert "donné" in volume_scene.correct(scene, volume_scene.structure(scene, 0), Vector(glued), 1)
+            finish()
+            assert mandible_fusion.applied(volume) and len(volume.undo) == 2
+            assert volume.data[1, 28, 14, 11] > 127 and volume.data[1, 2, 0, 0] == 255, "both are there"
+
+            before = volume.data.copy()
+            mandible_fusion.start(scene, 3000.0)
+            finish()
+            assert "ne vont pas ensemble" in volume.message and (volume.data == before).all()
+
+            mandible_fusion.start(scene, 300.0)                  # closed meanwhile: the result is dropped
+            bpy.ops.omfs.volume_open(filepath=str(path))
+            finish()
+            assert (volume_scene.volume_of(scene).data == data).all()
+            mandible_fusion.start(scene)
+            mandible_fusion.cancel()
+            assert not mandible_fusion.running() and (volume_scene.volume_of(scene).data == data).all()
+        finally:
+            mandible_fusion.cancel()
+            new_case.segmentation_python, new_case.segmentation_folder = saved
+            case.cbct, case.segmentation_file, case.result = kept
+    scene = volume_scene.volume_scene()
     for obj in list(scene.objects):
         bpy.data.objects.remove(obj)
     bpy.data.scenes.remove(scene)

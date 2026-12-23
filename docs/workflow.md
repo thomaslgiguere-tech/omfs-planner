@@ -93,7 +93,14 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
      CBCT slices). A warning says when the skin is cut by the CBCT's field of view
      (often the nose). Spike: docs/soft_tissue_spike.md;
   4. when the segmentation is ready (macOS notification), the Segmentation workspace opens: check the pieces,
-     correct, "Valider et importer". The slices then show the AI surfaces as contours on the gray image;
+     correct, "Valider et importer". The slices then show the AI surfaces as contours on the gray image.
+     The mandible is adjusted to the CBCT by itself (surgeon, 2026-12-22; ~1 min in the background, panel
+     "Mandibule par unités Hounsfield"): the AI says which bone is mandible, the Hounsfield units give its surface, and
+     they win where the two disagree away from the teeth (rami, condyles, lower border). Within 1 mm of the teeth the
+     AI's surface stays, with a transition up to 3 mm. The maxilla loses only what the mandible takes back; teeth and
+     canal are unchanged. The threshold is found in the image; change it, then "Recalculer". "Revenir à la mandibule
+     de l'IA" undoes it. It needs the probabilities file and the CBCT it was made from; for a segmentation dropped in
+     the view, whose CBCT is not known to be the right one, it waits for the button (another grid is refused);
   5. on import, each scan gets its registration partners (upper scan: "Dents du haut" + "Maxillaire"; lower:
      "Dents du bas" + "Mandibule"). A scan imported later gets them at once.
 - The Case panel then ticks the next steps: scans imported (n of 2, optional), segmentation imported, scans

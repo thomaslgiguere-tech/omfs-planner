@@ -2,7 +2,7 @@
 
 import bpy
 
-from . import params, volume_scene
+from . import mandible_fusion, params, volume_scene
 from .ui import draw_text
 
 
@@ -40,6 +40,8 @@ class OMFS_PT_volume_structures(VolumePanel):
         scene = context.scene
         volume = volume_scene.volume_of(scene)
         hounsfield = scene.omfs_volume.hounsfield
+        if mandible_fusion.running(volume):
+            layout.label(text="Mandibule : calcul en cours…", icon='SORTTIME')
         if volume is None:
             draw_text(layout, context, "Les voxels ne sont plus en mémoire (Blender a été relancé): rouvrez le "
                                        "fichier pour corriger. Les surfaces affichées peuvent encore être importées.")
@@ -79,6 +81,46 @@ class OMFS_PT_volume_structures(VolumePanel):
             col.prop(props, "cavities")
 
 
+class OMFS_PT_volume_mandible(VolumePanel):
+    bl_label = "Mandibule par unités Hounsfield"
+    bl_idname = "OMFS_PT_volume_mandible"
+
+    @classmethod
+    def poll(cls, context):
+        return super().poll(context) and not context.scene.omfs_volume.hounsfield
+
+    def draw(self, context):
+        layout, scene = self.layout, context.scene
+        volume = volume_scene.volume_of(scene)
+        if mandible_fusion.running(volume):
+            layout.label(text="Calcul en cours (environ 1 min)…", icon='SORTTIME')
+            layout.operator("omfs.mandible_fusion_cancel", icon='CANCEL')
+            return
+        problem = mandible_fusion.problem(scene)
+        if problem is not None:
+            draw_text(layout, context, problem)
+            return
+        report = volume.report
+        if mandible_fusion.applied(volume):
+            layout.label(text=f"Ajustée au CBCT : {report['volume_ia']:.1f} → {report['volume']:.1f} cm³", icon='CHECKMARK')
+            col = layout.column(align=True)
+            col.label(text=f"Ajouté {report['ajoute']:.1f} cm³, retiré {report['retire']:.1f} cm³")
+            col.label(text=f"Dont {report['repris_au_maxillaire']:.1f} cm³ repris au maxillaire")
+        else:
+            draw_text(layout, context, "Mandibule de l'IA. L'ajuster : sa surface vient du CBCT loin des dents ; dents et "
+                                       "canal inchangés.")
+        if volume.message:
+            draw_text(layout, context, volume.message)
+        if report is not None:
+            layout.prop(scene.omfs_volume, "mandible_hu")
+        row = layout.row()
+        row.scale_y = 1.3
+        row.operator("omfs.mandible_fusion", icon='MOD_REMESH',
+                     text="Recalculer" if mandible_fusion.applied(volume) else "Ajuster la mandibule au CBCT")
+        if mandible_fusion.applied(volume) and volume.undo[-1] is volume.fusion:
+            layout.operator("omfs.volume_undo", icon='LOOP_BACK', text="Revenir à la mandibule de l'IA")
+
+
 class OMFS_PT_volume_correct(VolumePanel):
     bl_label = "Corriger un morceau"
     bl_idname = "OMFS_PT_volume_correct"
@@ -107,13 +149,17 @@ class OMFS_PT_volume_finish(VolumePanel):
         warnings = [volume_scene.structure_name(o) for o in volume_scene.structures(context.scene) if pieces_text(o)[0] == 'ERROR']
         if warnings:
             draw_text(layout, context, "À vérifier: " + ", ".join(warnings) + " en plusieurs morceaux.")
+        busy = mandible_fusion.running(volume_scene.volume_of(context.scene))
+        if busy:
+            draw_text(layout, context, "La mandibule est en cours d'ajustement : attendez la fin, ou arrêtez le calcul.")
         row = layout.row()
+        row.enabled = not busy
         row.scale_y = 1.5
         row.operator("omfs.volume_import", icon='IMPORT')
         layout.operator("omfs.volume_back", icon='LOOP_BACK')
 
 
-classes = (OMFS_PT_volume_structures, OMFS_PT_volume_correct, OMFS_PT_volume_finish)
+classes = (OMFS_PT_volume_structures, OMFS_PT_volume_mandible, OMFS_PT_volume_correct, OMFS_PT_volume_finish)
 
 
 def register():

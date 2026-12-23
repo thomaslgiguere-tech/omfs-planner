@@ -103,6 +103,8 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
                              structure (threshold, pieces, smoothing), pieces given to another structure or
                              deleted (voxel flood fill), then imported into the plan with their roles; Hounsfield mode:
                              the CBCT's gray values, one solid "Seuil HU" (role bone), threshold in HU, no corrections
+  mandible_fusion.py         the AI mandible redrawn from the CBCT's gray values (segmentation/mandible_hu.py, in the background):
+                             by itself when a segmentation opens with its own CBCT, or by its button; one undo entry
   volume_ui.py               the "Segmentation" tab (opened from Nouveau cas)
   slice_core.py              slice viewer core, numpy only: grayscale NRRD (LPS), trilinear reslicing, window / level,
                              mesh section by a plane (tests: python3 tests/test_slice_core.py)
@@ -136,6 +138,8 @@ segmentation/landmarks_ai.py AI cephalometric landmarks (ALI-CBCT outside Slicer
 segmentation/anatomy_ai.py   skin, airway (pharynx only) by AI (AMASSS outside Slicer)
                              -> one STL each + <case>_anatomie_ia.json (volumes, skin cut by the field); its rules:
                              tests/test_anatomy_ai.py
+segmentation/mandible_hu.py  mandible: labels from the AI, surface from the Hounsfield units away from the teeth
+                             (tests: segmentation/.venv/bin/python tests/test_mandible_hu.py)
 tools/make_test_case.py      writes synthetic test meshes (never patient data)
 tools/print_spike/           Phase 0 spike of the print chain (scripts; report in docs/print_spike_report.md)
 tools/landmark_spike/        Phase 0 spike of AI landmarks (ALI-CBCT outside Slicer; report in docs/landmark_spike_report.md)
