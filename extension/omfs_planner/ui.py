@@ -301,8 +301,8 @@ def draw_new_case(context, layout):
     file_row(col, case, "skin_file", "Peau (STL)")
     file_row(col, case, "landmarks_file", "Repères (JSON)")
 
-    given = bool(case.segmentation_file)
-    hounsfield = case.hounsfield and not given
+    hounsfield = new_case.by_hounsfield(case)
+    given = bool(case.segmentation_file) and not hounsfield
     if not given and not hounsfield:
         box.row().prop(case, "mode", expand=True)
     if case.cbct:
@@ -332,8 +332,10 @@ def draw_new_case(context, layout):
                                         "par unités Hounsfield, ou Autres imports > dossier de STL segmentés.")
             missing.alert = False
             missing.operator("omfs.install_missing", icon='IMPORT')
-    if not given:
+    if case.cbct or not case.segmentation_file:
         box.prop(case, "hounsfield")
+        if hounsfield and case.segmentation_file:
+            box.label(text="La segmentation ci-dessus ne sera pas utilisée", icon='INFO')
     row = box.row()
     row.scale_y = 1.5
     row.enabled = not new_case.running()

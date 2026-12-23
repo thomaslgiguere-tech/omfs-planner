@@ -59,7 +59,8 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
 - A landmarks JSON chosen with its button (Nouveau cas, or "Importer des repères (JSON)…" in Landmarks) is placed
   at once, orange, on the nearest bone; the surgeon corrects the ones he disagrees with (Redo). A file whose
   landmarks lie far from the bone (median > 15 mm) is flagged: another patient's file?
-- "Trier par unités Hounsfield" (checkbox above Démarrer, when no segmentation is given): no AI segmentation.
+- "Trier par unités Hounsfield" (checkbox above Démarrer, always there with a CBCT): no AI segmentation; ticked, it wins
+  over the segmentation in the field, even one found next to the CBCT.
   The CBCT opens in the Segmentation workspace as **one solid** ("Seuil HU", role bone) whose surface passes where
   the CBCT equals a threshold in Hounsfield units, set live (default 400 HU: bone on a CT; an uncalibrated CBCT
   that never reaches it opens at its 95th percentile). Pieces, smoothing (17), simplification and "Valider et

@@ -126,6 +126,12 @@ def scan_problems(case):
     return problems
 
 
+def by_hounsfield(case):
+    """"Trier par unités Hounsfield" ticked: it wins over a segmentation, often filled by prefill without being
+    asked for (surgeon, 2026-12-22). A segmentation without a CBCT has no gray values: the box is hidden, ignored."""
+    return case.hounsfield and (clean(case.cbct) is not None or clean(case.segmentation_file) is None)
+
+
 def input_problems(case):
     """A CBCT or a segmentation is needed (surgeon, 2026-12-11: Segmentator's results imported directly); every
     field filled must point to a file that is there."""
@@ -377,7 +383,7 @@ def recognize_scene(context):
         warnings += more
     segmentation = clean(case.segmentation_file)
     has_bone = any(o.omfs.made_by == "Segmentation" for o in scene.objects)
-    if segmentation is not None and segmentation.exists() and not has_bone:
+    if segmentation is not None and segmentation.exists() and not has_bone and not by_hounsfield(case):
         case.status, case.result, case.message = 'READY', str(segmentation), ""
         done.append("segmentation ouverte")
     scene_setup.setup_scene(context)
@@ -862,8 +868,8 @@ class OMFS_OT_new_case(bpy.types.Operator):
         if running():
             self.report({'ERROR'}, "Une segmentation est déjà en cours (Annuler d'abord)")
             return {'CANCELLED'}
-        cbct, given = clean(case.cbct), clean(case.segmentation_file)
-        hounsfield = case.hounsfield and given is None
+        hounsfield = by_hounsfield(case)
+        cbct, given = clean(case.cbct), None if hounsfield else clean(case.segmentation_file)
         problem = None if given is not None or hounsfield else tool_problem()
         if problem:
             self.report({'ERROR'}, problem)
@@ -1066,7 +1072,7 @@ class OMFS_CaseProperties(bpy.types.PropertyGroup):
     autofilled: bpy.props.StringProperty()          # fields filled by prefill (they follow the CBCT)
     hounsfield: bpy.props.BoolProperty(
         name="Trier par unités Hounsfield",
-        description="Sans segmentation par IA : un seul solide, là où le CBCT dépasse un seuil d'intensité (unités "
+        description="Sans segmentation par IA (celle du champ Segmentation est ignorée) : un seul solide, là où le CBCT dépasse un seuil d'intensité (unités "
                     "Hounsfield) que vous réglez en direct. Rapide, sans étiquettes (os, dents et canal ensemble)")
     mode: bpy.props.EnumProperty(
         name="Segmentation", default=params.CASE_SEGMENTATION_MODE,

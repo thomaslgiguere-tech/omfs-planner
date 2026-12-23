@@ -4712,6 +4712,43 @@ def test_new_case_segmentator_results():
     case.status, case.lm_status, case.lm_result = 'NONE', 'NONE', ""
 
 
+def test_hounsfield_wins_over_a_segmentation_found():
+    """"Trier par unités Hounsfield" ticked while Segmentator's result next to the CBCT filled the segmentation field
+    (surgeon, 2026-12-22): Démarrer opens the CBCT's gray values, not the segmentation; "Mettre à jour la scène"
+    doesn't open it either; unticked, the segmentation opens. Without a CBCT the box is ignored."""
+    plan = bpy.context.scene
+    case = plan.omfs_case
+    opened = []
+    saved = volume_scene.open_hounsfield, new_case.open_segmentation
+    volume_scene.open_hounsfield = lambda _context, cbct: opened.append(("HU", Path(cbct).name))
+    new_case.open_segmentation = lambda _scene, _context: opened.append(("IA", Path(case.result).name))
+    options = case.open_slices, case.ai_landmarks, plan.omfs_anatomy.enabled
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "cas").mkdir()
+            (folder / "cas_probabilites.nrrd").write_bytes(b"NRRD0004\n")
+            case.open_slices = case.ai_landmarks = plan.omfs_anatomy.enabled = False
+            case.cbct = str(folder / "cas")
+            assert case.segmentation_file, "found next to the CBCT"
+            case.hounsfield = True
+            bpy.ops.omfs.new_case()
+            bpy.ops.omfs.case_refresh()
+            assert opened == [("HU", "cas")], opened
+            case.hounsfield = False
+            bpy.ops.omfs.new_case()
+            assert opened[1:] == [("IA", "cas_probabilites.nrrd")], opened
+            case.hounsfield, case.cbct = True, ""
+            case.segmentation_file = str(folder / "cas_probabilites.nrrd")
+            assert not new_case.by_hounsfield(case), "no gray values without a CBCT"
+    finally:
+        volume_scene.open_hounsfield, new_case.open_segmentation = saved
+        case.open_slices, case.ai_landmarks, plan.omfs_anatomy.enabled = options
+        case.hounsfield = False
+        case.cbct = case.segmentation_file = case.autofilled = case.result = ""
+        case.status = 'NONE'
+
+
 def test_hounsfield_solid():
     """"Trier par unités Hounsfield": the CBCT's gray values give one solid, role bone, whose surface follows a
     threshold in HU; a negative threshold (soft tissue) still gives a closed surface away from the volume's border;
