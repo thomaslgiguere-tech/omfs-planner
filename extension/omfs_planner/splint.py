@@ -1002,6 +1002,7 @@ def solidify(scene):
     obj.color = SOLID_COLOUR
     del obj["omfs_blank_key"]
     welded = contact_holes(obj.data)
+    text_labels.set_solvers(obj)
     info = dict(blank_info(blank), welded=welded, open_edges=open_edges(obj.data))
     obj["omfs_blank_info"] = json.dumps(info)
     blank.hide_set(True)

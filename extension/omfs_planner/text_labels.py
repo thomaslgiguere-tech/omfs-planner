@@ -35,7 +35,7 @@ MODES = (
 REACH = 5.0                     # mm: rays onto the surface start this far outside it
 ANATOMY = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY', 'SCAN', 'SEGMENT'}   # CBCT / scanner data: never written on
 
-_surfaces = {}                  # part -> BVH tree of its own mesh (without the text Booleans)
+_surfaces = {}                  # part -> (key, BVH tree, open edges) of its own mesh (without the text Booleans)
 
 
 def is_label(obj):
@@ -64,18 +64,22 @@ def labels_on(part):
     return [m.object for m in part.modifiers if m.type == 'BOOLEAN' and is_label(m.object)]
 
 
-def surface_of(part):
-    """BVH tree of the part's own mesh (local coordinates): the surface before any text is cut,
-    so a label never follows its own groove."""
+def surface(part):
+    """(key, BVH tree, open edges) of the part's own mesh (local coordinates): the surface before any text
+    is cut, so a label never follows its own groove."""
     mesh = part.data
     first = tuple(mesh.vertices[0].co) if len(mesh.vertices) else ()
     key = (part.name, len(mesh.vertices), len(mesh.polygons), first)
     if _surfaces.get(part.name, (None,))[0] != key:
         bm = bmesh.new()
         bm.from_mesh(mesh)
-        _surfaces[part.name] = (key, BVHTree.FromBMesh(bm))
+        _surfaces[part.name] = (key, BVHTree.FromBMesh(bm), sum(1 for e in bm.edges if not e.is_manifold))
         bm.free()
-    return _surfaces[part.name][1]
+    return _surfaces[part.name]
+
+
+def surface_of(part):
+    return surface(part)[1]
 
 
 def glyphs(text):
@@ -205,8 +209,19 @@ def build(label):
     return None
 
 
-def boolean_solver():
-    return 'MANIFOLD'           # both the part and the cutter are closed: fast enough to stay live
+def boolean_solver(part):
+    """Manifold on a closed part: fast enough to stay live. It leaves a part with open edges unchanged, without
+    any error (a scanned mandible, 2026-12-22): Exact there, slower. A shell closed by its Solidify is closed."""
+    closed = surface(part)[2] == 0 or any(m.type == 'SOLIDIFY' for m in part.modifiers)
+    return 'MANIFOLD' if closed else 'EXACT'
+
+
+def set_solvers(part):
+    """The solver of every text on the part, after its mesh changed."""
+    solver = boolean_solver(part)
+    for mod in part.modifiers:
+        if mod.type == 'BOOLEAN' and is_label(mod.object):
+            mod.solver = solver
 
 
 def add_label(part, start, end, normal, settings):
@@ -232,7 +247,7 @@ def attach(label):
     if mod is None:
         mod = t.part.modifiers.new(label.name, 'BOOLEAN')
         mod.object = label
-        mod.solver = boolean_solver()
+    mod.solver = boolean_solver(t.part)
     mod.operation = 'DIFFERENCE' if t.mode == 'ENGRAVE' else 'UNION'
 
 
@@ -242,6 +257,7 @@ def rebuild_on(part):
     for label in labels_on(part):
         if label.omfs_text.part == part:
             build(label)
+    set_solvers(part)
 
 
 def remove_label(label):

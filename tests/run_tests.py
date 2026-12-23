@@ -3347,6 +3347,67 @@ def test_universal_text():
         bpy.data.objects.remove(obj)
 
 
+def test_text_on_a_part_with_openings():
+    """Engraved and embossed text on a closed part (Manifold) and on the same part with a hole (Exact: Manifold
+    would leave it unchanged, silently; surgeon, 2026-12-22): the volume changes, no new open edge. The solver
+    follows the part when its mesh changes; a shell closed by a Solidify modifier stays on Manifold."""
+    settings = bpy.context.scene.omfs_text_next
+    settings.text, settings.height, settings.depth = "G1", 4.0, 0.6
+
+    def measure(obj):
+        """(open edges, volume) with the modifiers; the volume seen from the hole, so it adds nothing to it."""
+        bm = bmesh.new()
+        bm.from_mesh(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh())
+        bmesh.ops.translate(bm, vec=(0, -800, 5), verts=bm.verts)          # the hole's plane through the origin
+        found = sum(1 for e in bm.edges if not e.is_manifold), bm.calc_volume(signed=True)
+        bm.free()
+        return found
+
+    def grid_box(name):
+        part = box_object(name, 'GUIDE', (0, 800, 0), (30, 10, 10))        # top face at z = 5
+        bm = bmesh.new()
+        bm.from_mesh(part.data)
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=4, use_grid_fill=True)
+        bm.to_mesh(part.data)
+        bm.free()
+        return part
+
+    def pierce(part):
+        bm = bmesh.new()
+        bm.from_mesh(part.data)
+        below = min(bm.faces, key=lambda f: (f.calc_center_median() - Vector((0, 800, -5))).length)
+        bmesh.ops.delete(bm, geom=[below], context='FACES')
+        bm.to_mesh(part.data)
+        bm.free()
+
+    ends = Vector((-6, 800, 5)), Vector((6, 800, 5)), Vector((0, 0, 1))
+    for name, solver, opened in (("Text closed", 'MANIFOLD', 0), ("Text pierced", 'EXACT', 4)):
+        part = grid_box(name)
+        if opened:
+            pierce(part)
+        before = measure(part)
+        assert before[0] == opened, before
+        settings.mode = 'ENGRAVE'
+        label, warning = text_labels.add_label(part, *ends, settings)
+        assert warning is None and part.modifiers[0].solver == solver
+        engraved = measure(part)
+        assert engraved[0] == opened and engraved[1] < before[1] - 1.0, (name, before, engraved)
+        label.omfs_text.mode = 'EMBOSS'
+        embossed = measure(part)
+        assert embossed[0] == opened and embossed[1] > before[1] + 1.0, (name, before, embossed)
+        if opened:
+            part.modifiers[0].solver = 'MANIFOLD'      # a text placed before this fix: right again once edited
+            label.omfs_text.depth = 0.5
+        else:
+            pierce(part)                               # the part's surface changed
+            text_labels.rebuild_on(part)
+        assert part.modifiers[0].solver == 'EXACT'
+        part.modifiers.new("Coque", 'SOLIDIFY')
+        assert text_labels.boolean_solver(part) == 'MANIFOLD'
+        text_labels.remove_label(label)
+        bpy.data.objects.remove(part)
+
+
 def test_used_tools_are_put_away():
     scene = bpy.context.scene
     part = box_object("Tidy part", 'GUIDE', (0, 800, 0), (20, 10, 10))
