@@ -9,6 +9,8 @@ The label is a small closed mesh (the "cutter"): the letters, laid on the surfac
 sight, pushed into the part (engraved) or out of it (embossed). A Boolean modifier on the part
 subtracts or adds it, so the part's mesh is never modified until the modifiers are applied at export,
 and the text, size or depth can change at any time. The cutter is drawn as a wireframe.
+The letters lie on the part as shown, bars and other parts joined by a modifier before the text included;
+if one of them moves, the text follows at its next change.
 
 Anatomy straight from the CBCT or the scanner is never written on (its data is never modified):
 make a model or a guide from it first. The print check and the STL export are
@@ -35,7 +37,7 @@ MODES = (
 REACH = 5.0                     # mm: rays onto the surface start this far outside it
 ANATOMY = {'BONE', 'TEETH', 'NERVE', 'SKIN', 'AIRWAY', 'SCAN', 'SEGMENT'}   # CBCT / scanner data: never written on
 
-_surfaces = {}                  # part -> (key, BVH tree, open edges) of its own mesh (without the text Booleans)
+_surfaces = {}                  # (part, modifiers) -> (key, BVH tree, open edges) of the part before a text (no text Booleans)
 
 
 def is_label(obj):
@@ -64,22 +66,77 @@ def labels_on(part):
     return [m.object for m in part.modifiers if m.type == 'BOOLEAN' and is_label(m.object)]
 
 
-def surface(part):
-    """(key, BVH tree, open edges) of the part's own mesh (local coordinates): the surface before any text
-    is cut, so a label never follows its own groove."""
-    mesh = part.data
-    first = tuple(mesh.vertices[0].co) if len(mesh.vertices) else ()
-    key = (part.name, len(mesh.vertices), len(mesh.polygons), first)
-    if _surfaces.get(part.name, (None,))[0] != key:
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        _surfaces[part.name] = (key, BVHTree.FromBMesh(bm), sum(1 for e in bm.edges if not e.is_manifold))
+def shaping(part, label=None):
+    """The visible modifiers that shape the part before this text is cut (all of them for a text not placed yet),
+    without the other texts: a joined bar, pins, a thickness... What comes after the text doesn't carry it."""
+    found = []
+    for mod in part.modifiers:
+        if mod.type == 'BOOLEAN' and is_label(mod.object):
+            if mod.object == label:
+                break
+        elif mod.show_viewport:
+            found.append(mod)
+    return found
+
+
+def fingerprint(mesh):
+    co = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", co)
+    return len(mesh.vertices), len(mesh.polygons), hash(co.tobytes())
+
+
+def modifier_key(part, mod, depsgraph):
+    """Changes when the modifier's settings do, or the shape or place of the objects it uses."""
+    key = [mod.name, mod.type]
+    for prop in mod.bl_rna.properties:
+        if prop.type not in {'POINTER', 'COLLECTION'} and not prop.is_readonly and not prop.identifier.startswith("show_"):
+            value = getattr(mod, prop.identifier)
+            key.append(tuple(value) if getattr(prop, "is_array", False) else str(value))
+    others = [getattr(mod, "object", None), *getattr(getattr(mod, "collection", None), "all_objects", ())]
+    for other in [o for o in others if isinstance(o, bpy.types.Object)]:
+        place = part.matrix_world.inverted() @ other.matrix_world
+        shape = fingerprint(other.evaluated_get(depsgraph).data) if other.type == 'MESH' else ()
+        key.append((other.name, tuple(round(v, 5) for row in place for v in row), shape))
+    return tuple(key)
+
+
+def without_text(part, mods):
+    """bmesh of the part shaped by these modifiers only (local coordinates)."""
+    bm = bmesh.new()
+    if not mods:
+        bm.from_mesh(part.data)
+        return bm
+    keep = {m.name for m in mods}
+    temp = part.copy()                              # shares the mesh: the part itself is not touched
+    for mod in [m for m in temp.modifiers if m.name not in keep]:
+        temp.modifiers.remove(mod)
+    temp.hide_viewport = False                      # else it isn't evaluated
+    bpy.context.scene.collection.objects.link(temp)
+    try:
+        evaluated = temp.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        bm.from_mesh(evaluated.to_mesh())
+        evaluated.to_mesh_clear()
+    finally:
+        bpy.data.objects.remove(temp)
+    return bm
+
+
+def surface(part, label=None):
+    """(key, BVH tree, open edges) of the part as shown but without its texts (local coordinates): the surface
+    before this text is cut, so a label lies on a bar joined by a modifier, and never follows its own groove."""
+    mods = shaping(part, label)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    key = (fingerprint(part.data), *(modifier_key(part, m, depsgraph) for m in mods))
+    slot = (part.name, *(m.name for m in mods))
+    if _surfaces.get(slot, (None,))[0] != key:
+        bm = without_text(part, mods)
+        _surfaces[slot] = (key, BVHTree.FromBMesh(bm), sum(1 for e in bm.edges if not e.is_manifold))
         bm.free()
-    return _surfaces[part.name]
+    return _surfaces[slot]
 
 
-def surface_of(part):
-    return surface(part)[1]
+def surface_of(part, label=None):
+    return surface(part, label)[1]
 
 
 def glyphs(text):
@@ -148,7 +205,7 @@ def build(label):
     if not faces:
         return "Texte vide"
     x, y, z = frame(t.start, t.end, t.normal)
-    tree = surface_of(part)
+    tree = surface_of(part, label)
     path, normals, length = surface_path(part, tree, Vector(t.start), Vector(t.end), z)
     size = np.ptp(xy, axis=0)
     scale = min(length / size[0], t.height / size[1])
@@ -209,19 +266,17 @@ def build(label):
     return None
 
 
-def boolean_solver(part):
+def boolean_solver(part, label=None):
     """Manifold on a closed part: fast enough to stay live. It leaves a part with open edges unchanged, without
     any error (a scanned mandible, 2026-12-22): Exact there, slower. A shell closed by its Solidify is closed."""
-    closed = surface(part)[2] == 0 or any(m.type == 'SOLIDIFY' for m in part.modifiers)
-    return 'MANIFOLD' if closed else 'EXACT'
+    return 'MANIFOLD' if surface(part, label)[2] == 0 else 'EXACT'
 
 
 def set_solvers(part):
     """The solver of every text on the part, after its mesh changed."""
-    solver = boolean_solver(part)
     for mod in part.modifiers:
         if mod.type == 'BOOLEAN' and is_label(mod.object):
-            mod.solver = solver
+            mod.solver = boolean_solver(part, mod.object)
 
 
 def add_label(part, start, end, normal, settings):
@@ -247,13 +302,14 @@ def attach(label):
     if mod is None:
         mod = t.part.modifiers.new(label.name, 'BOOLEAN')
         mod.object = label
-    mod.solver = boolean_solver(t.part)
+    mod.solver = boolean_solver(t.part, label)
     mod.operation = 'DIFFERENCE' if t.mode == 'ENGRAVE' else 'UNION'
 
 
 def rebuild_on(part):
     """The part's surface changed (a rebuilt blank): lay its labels on it again."""
-    _surfaces.pop(part.name, None)
+    for slot in [s for s in _surfaces if s[0] == part.name]:
+        del _surfaces[slot]
     for label in labels_on(part):
         if label.omfs_text.part == part:
             build(label)
@@ -277,7 +333,7 @@ def wall_under(label):
     if t.mode != 'ENGRAVE' or t.part is None:
         return None
     x, y, z = frame(t.start, t.end, t.normal)
-    tree = surface_of(t.part)
+    tree = surface_of(t.part, label)
     to_local = t.part.matrix_world.inverted()
     down = (to_local.to_3x3() @ -z).normalized()
     n = len(label.data.vertices) // 2

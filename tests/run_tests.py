@@ -3347,6 +3347,48 @@ def test_universal_text():
         bpy.data.objects.remove(obj)
 
 
+def test_text_on_a_joined_bar():
+    """Text on a bar joined by a Boolean that isn't applied: the letters lie on the bar, at their normal size, not
+    stretched down to the part's own mesh around it. They follow the bar once it has moved, and what is joined after
+    the text doesn't carry it."""
+    settings = bpy.context.scene.omfs_text_next
+    settings.text, settings.height, settings.depth, settings.mode = "G1", 4.0, 0.6, 'ENGRAVE'
+    depsgraph = bpy.context.evaluated_depsgraph_get
+
+    def heights(label):
+        """(highest, lowest) letter point and width along x, relative to the part."""
+        co = np.array([v.co[:] for v in label.data.vertices])
+        return round(co[:, 2].max(), 3), round(co[:, 2].min(), 3), float(np.ptp(co[:, 0]))
+
+    over = params.TEXT_OVERLAP
+    for solver in ('MANIFOLD', 'EXACT'):
+        part = box_object("Text base", 'GUIDE', (0, 800, 0), (40, 40, 10))         # top face at z = 5
+        bar = box_object("Text bar", 'GUIDE', (0, 800, 6), (30, 6, 6))             # top face at z = 9
+        join = part.modifiers.new("Barre", 'BOOLEAN')
+        join.object, join.operation, join.solver = bar, 'UNION', solver
+        meshes = len(bpy.data.objects), len(bpy.data.meshes)
+        label, warning = text_labels.add_label(part, Vector((-8, 800, 9)), Vector((8, 800, 9)), Vector((0, 0, 1)), settings)
+        assert (len(bpy.data.objects), len(bpy.data.meshes)) == (meshes[0] + 1, meshes[1] + 1), "nothing left behind"
+        top, bottom, width = heights(label)
+        assert warning is None and (top, bottom) == (round(9 + over, 3), 8.4) and width < 16.1, (solver, warning, top, bottom, width)
+        check = text_labels.print_check(part, depsgraph())
+        assert check["ok"] and check["open_edges"] == 0 and abs(check["texts"][0]["wall"] - 13.4) < 1e-3, (solver, check)
+        label.omfs_text.mode = 'EMBOSS'
+        assert heights(label)[:2] == (9.6, round(9 - over, 3)) and text_labels.print_check(part, depsgraph())["ok"]
+
+        bar.location.z += 1.0                          # the bar moved: followed at the text's next change
+        label.omfs_text.mode = 'ENGRAVE'
+        assert heights(label)[:2] == (round(10 + over, 3), 9.4), heights(label)
+        plate = box_object("Text plate", 'GUIDE', (0, 800, 12), (40, 40, 2))       # joined after the text: over it
+        after = part.modifiers.new("Plaque", 'BOOLEAN')
+        after.object, after.operation, after.solver = plate, 'UNION', solver
+        text_labels.rebuild_on(part)
+        assert heights(label)[:2] == (round(10 + over, 3), 9.4), heights(label)
+        text_labels.remove_label(label)
+        for obj in (part, bar, plate):
+            bpy.data.objects.remove(obj)
+
+
 def test_text_on_a_part_with_openings():
     """Engraved and embossed text on a closed part (Manifold) and on the same part with a hole (Exact: Manifold
     would leave it unchanged, silently; surgeon, 2026-12-22): the volume changes, no new open edge. The solver
