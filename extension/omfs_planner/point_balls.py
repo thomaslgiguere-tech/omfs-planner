@@ -1,5 +1,5 @@
 """Clicked points drawn as solid, shaded balls (surgeon, 2026-11-18): landmarks (porion, nasion, foramina...),
-the splint's coverage points and the osteotomy lines' points. Only the drawing changes: the points are still the
+and the osteotomy lines' points (the splint draws its own, splint.py, with the tools here). Only the drawing changes: the points are still the
 same Empties (Blender's "Empty": a position with no mesh), placed, moved and saved exactly as before; the ball is
 drawn over Blender's thin wire sphere by a viewport draw handler. Meshmixer: none (its points are flat dots).
 """
@@ -40,7 +40,7 @@ def unit_sphere(rings=10, segments=16):
 
 
 def ball_colour(obj):
-    """Green for landmarks and splint points, orange for a landmark proposed by the AI; an osteotomy line keeps its
+    """Green for landmarks, orange for a landmark proposed by the AI; an osteotomy line keeps its
     front / back colours."""
     from . import landmarks, ortho_osteotomy
     if obj.omfs.made_by == ortho_osteotomy.MADE_BY:
@@ -52,14 +52,52 @@ def ball_colour(obj):
 
 def points(scene):
     """Visible point Empties that get a ball."""
-    from . import ortho_osteotomy, splint
+    from . import ortho_osteotomy
     found = []
     for obj in scene.objects:
         if obj.type != 'EMPTY' or not obj.visible_get():
             continue
-        if obj.omfs.role == 'LANDMARK' or obj.omfs.made_by in (splint.POINT_TAG, ortho_osteotomy.MADE_BY):
+        if obj.omfs.role == 'LANDMARK' or obj.omfs.made_by == ortho_osteotomy.MADE_BY:
             found.append(obj)
     return found
+
+
+def tube(line, radius, sides=12):
+    """(vertices, normals, triangles) of a round tube along a polyline (N x 3), open at its ends (a ball hides them)."""
+    line = np.asarray(line, float)
+    along = np.gradient(line, axis=0)
+    along /= np.maximum(np.linalg.norm(along, axis=1), 1e-9)[:, None]
+    side = np.array(Vector(along[0]).orthogonal().normalized())
+    angles = 2 * np.pi * np.arange(sides) / sides
+    normals = np.empty((len(line), sides, 3))
+    for n, t in enumerate(along):                   # the ring is carried along without twisting
+        side = side - t * (side @ t)
+        side /= np.linalg.norm(side)
+        normals[n] = np.outer(np.cos(angles), side) + np.outer(np.sin(angles), np.cross(t, side))
+    verts = line[:, None] + radius * normals
+    a = (np.arange(len(line) - 1)[:, None] * sides + np.arange(sides)).ravel()
+    b = (np.arange(len(line) - 1)[:, None] * sides + (np.arange(sides) + 1) % sides).ravel()
+    tris = np.concatenate((np.stack((a, b, b + sides), 1), np.stack((a, b + sides, a + sides), 1)))
+    return verts.reshape(-1, 3), normals.reshape(-1, 3), tris
+
+
+def solid_batch(rv3d, parts, gloss=0.0, alpha=1.0):
+    """One batch of shaded solids, lit from the viewer, a bit from above. parts: (vertices, normals, triangles, colour)."""
+    view = np.array(rv3d.view_rotation @ Vector((0.0, 0.0, 1.0)))       # towards the viewer
+    light = view * 0.8 + np.array((0.0, 0.0, 0.6))
+    light /= np.linalg.norm(light)
+    positions, colours, indices, start = [], [], [], 0
+    for verts, normals, tris, colour in parts:
+        lit = np.clip(normals @ light, 0.0, 1.0)
+        rgb = np.outer(0.35 + 0.65 * lit, colour[:3]) + gloss * (lit ** 25)[:, None]
+        positions.append(verts)
+        colours.append(np.column_stack((np.minimum(rgb, 1.0), np.full(len(verts), alpha))))
+        indices.append(tris + start)
+        start += len(verts)
+    shader = gpu.shader.from_builtin('SMOOTH_COLOR')
+    return shader, batch_for_shader(shader, 'TRIS', {"pos": np.vstack(positions).astype(np.float32),
+                                                     "color": np.vstack(colours).astype(np.float32)},
+                                    indices=np.vstack(indices).astype(np.int32))
 
 
 def _draw():
@@ -72,27 +110,16 @@ def _draw():
     if _sphere is None:
         _sphere = unit_sphere()
     verts, tris = _sphere
-    view = np.array(rv3d.view_rotation @ Vector((0.0, 0.0, 1.0)))       # towards the viewer
-    light = view * 0.8 + np.array((0.0, 0.0, 0.6))
-    light /= np.linalg.norm(light)
-    shade = 0.35 + 0.65 * np.clip(verts @ light, 0.0, 1.0)                # lit from the viewer, a bit from above
-    shader = gpu.shader.from_builtin('SMOOTH_COLOR')
     # a point set to show through the bone (as landmarks are) gets its ball in front too; the others are hidden by it
     for in_front in (False, True):
         group = [o for o in found if o.show_in_front == in_front]
         if not group:
             continue
-        positions, colours, indices = [], [], []
-        for n, obj in enumerate(group):
+        parts = []
+        for obj in group:
             radius = max(obj.empty_display_size * max(obj.matrix_world.to_scale()) * 1.05, params.POINT_BALL_MIN_RADIUS)
-            centre = np.array(obj.matrix_world.translation)
-            r, g, b, a = ball_colour(obj)
-            positions.append(verts * radius + centre)
-            colours.append(np.column_stack((shade * r, shade * g, shade * b, np.full(len(verts), 1.0))))
-            indices.append(tris + n * len(verts))
-        batch = batch_for_shader(shader, 'TRIS', {"pos": np.vstack(positions).astype(np.float32),
-                                                  "color": np.vstack(colours).astype(np.float32)},
-                                 indices=np.vstack(indices).astype(np.int32))
+            parts.append((verts * radius + np.array(obj.matrix_world.translation), verts, tris, ball_colour(obj)))
+        shader, batch = solid_batch(rv3d, parts)
         if in_front:
             gpu.state.depth_test_set('NONE')
         else:

@@ -274,10 +274,20 @@ ORTHO_KERF = 0.5                # mm: thickness of the simulated saw cut
 ORTHO_SMOOTH_STEPS = 6          # samples per segment of the smooth line through the clicked points
 ORTHO_MIN_PIECE = 500.0         # mm3: smaller pieces left by the cut (chips) join the nearest large piece
 
-# Points shown as solid balls (point_balls.py): landmarks, splint coverage points, osteotomy line points
+# Points shown as solid balls (point_balls.py): landmarks, osteotomy line points
 POINT_BALL_COLOUR = (0.15, 0.85, 0.30, 1.0)   # green
 LANDMARK_AI_COLOUR = (1.0, 0.45, 0.0, 1.0)    # orange: a landmark proposed by the AI, not yet re-placed by hand
 POINT_BALL_MIN_RADIUS = 1.2     # mm: a ball is never smaller than this, whatever the point's own size
+
+# The splint's / cap's limit while it is set (splint.py): blue balls on an olive tube lying on the teeth
+SPLINT_BALL_COLOUR = (0.0, 0.0, 0.85, 1.0)
+SPLINT_TUBE_COLOUR = (0.62, 0.58, 0.12, 1.0)
+SPLINT_BALL_RADIUS = 1.2        # mm
+SPLINT_TUBE_RADIUS = 0.4        # mm
+SPLINT_LIMIT_STEP = 0.4         # mm between the tube's rings
+SPLINT_LIMIT_SMOOTH = 0.6       # mm: the tube is smoothed over this length (gaps between the teeth, scan noise)
+SPLINT_LIMIT_DEPTH = 6.0        # mm: a hit this far lingual of the straight line between two points is not the buccal side
+SPLINT_LIMIT_HIDDEN = 0.22      # opacity of what is behind the teeth
 
 # Measurements (Section & Analysis, measure.py)
 MEASURE_COLOUR = (1.0, 0.85, 0.1, 1.0)   # yellow line, end points and label

@@ -21,7 +21,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
-from . import distance_map, measure, point_balls, reference_frame, section, section_contours
+from . import distance_map, measure, point_balls, reference_frame, section, section_contours, splint
 
 NICE_LENGTHS = (0.5, 1, 2, 5, 10, 20, 50, 100)   # mm
 BAR_TARGET_PX = 120
@@ -178,6 +178,7 @@ def render_view(context, area, region):
                 section_contours._draw_contours()
                 distance_map._draw_marker_3d()
                 point_balls._draw()
+                splint._draw_limits()
                 measure._draw_3d()
             with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
                 gpu.matrix.load_matrix(Matrix.Identity(4))

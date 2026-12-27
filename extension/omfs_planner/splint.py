@@ -28,7 +28,6 @@ teeth, the set-up's segments) is read as all its pieces together, where each one
 import json
 from pathlib import Path
 
-import blf
 import bmesh
 import bpy
 import gpu
@@ -39,8 +38,8 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from . import (bony_segments, crown_fusion, landmarks, locking, mesh_io, occlusion_segments, params, reference_frame, roles,
-               text_labels)
+from . import (bony_segments, crown_fusion, landmarks, locking, mesh_io, occlusion_segments, params, point_balls, reference_frame,
+               roles, text_labels)
 
 COLLECTION = "Splint"
 CURVE_NAME = "Arch curve"
@@ -49,7 +48,6 @@ KINDS = (
     ('FINAL', "Finale", "Gouttière entre les deux arcades en occlusion finale"),
     ('CHAPE', "Chape", "Coiffe sur une seule arcade"),
 )
-CURVE_COLOUR = (1.0, 0.55, 0.1, 1.0)   # orange
 CENTRE_REACH = 15.0                    # mm: how far up / down to look for the other arch's surface
 
 
@@ -373,10 +371,10 @@ def gaussian(values, sigma):
 
 
 def resample(line, step):
-    """2D polyline resampled every `step` mm."""
+    """Polyline (2D or 3D) resampled every `step` mm."""
     s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))))
     at = np.linspace(0.0, s[-1], max(3, int(round(s[-1] / step)) + 1))
-    return np.stack([np.interp(at, s, line[:, i]) for i in range(2)], axis=1)
+    return np.stack([np.interp(at, s, line[:, i]) for i in range(line.shape[1])], axis=1)
 
 
 def centre_on_crowns(line, flat, tips, step, rounds=3, must_reach=None):
@@ -1499,47 +1497,144 @@ class OMFS_OT_arch_curve_edit(bpy.types.Operator):
 
 # --- Drawing --------------------------------------------------------------------------------
 
-def _draw_curve():
-    """The arch curve, thick and on top, so it reads over the teeth."""
+def soft_line(line):
+    """A 3D polyline resampled and smoothed for the display; both ends stay where they are."""
+    line = resample(line, params.SPLINT_LIMIT_STEP)
+    n = len(line) - 1
+    before, after = 2 * line[0] - line[n:0:-1], 2 * line[-1] - line[n - 1::-1]      # the line turned about its ends
+    padded = np.concatenate((before, line, after))
+    sigma = params.SPLINT_LIMIT_SMOOTH / params.SPLINT_LIMIT_STEP
+    return np.stack([gaussian(padded[:, k], sigma) for k in range(3)], axis=1)[n:2 * n + 1]
+
+
+def outward_at(points, up, centre):
+    """Unit direction out of the arch at each point, square to the arch there: turning smoothly from one point to the
+    next, it keeps the line from going back on itself at a point."""
+    chords = [b - a for a, b in zip(points, points[1:])]
+    along = [(p.normalized() * q.length + q.normalized() * p.length).normalized() for p, q in zip(chords, chords[1:])]
+    first, last = chords[0].normalized(), chords[-1].normalized()
+    if along:                                               # at both ends, the same bend as at the neighbour
+        ends = [d * (2 * t.dot(d)) - t for t, d in ((along[0], first), (along[-1], last))]
+    else:
+        ends = [first, last]
+    outs = [t.cross(up).normalized() for t in [ends[0]] + along + [ends[1]]]
+    side = sum(o.dot(p - centre) for o, p in zip(outs, points))
+    return [-o for o in outs] if side < 0 else outs
+
+
+def drape_between(pieces, a, b, out_a, out_b, depsgraph):
+    """Points on the buccal surface of the teeth from one coverage point to the next, at the height of the straight
+    line between them (as the splint's surface does): each is looked for from outside the arch."""
+    n = max(3, int(np.ceil((b - a).length / params.SPLINT_LIMIT_STEP)) + 1)
+    straight = np.linspace(np.array(a), np.array(b), n)
+    outs = [out_a.lerp(out_b, t).normalized() for t in np.linspace(0.0, 1.0, n)]
+    offsets = np.full(n, np.nan)
+    offsets[[0, -1]] = 0.0
+    for i in range(1, n - 1):
+        p, out = Vector(straight[i]), outs[i]
+        hit = nearest_hit(pieces, p + out * CENTRE_REACH, -out, depsgraph)
+        if hit is not None and (hit - p).dot(out) > -params.SPLINT_LIMIT_DEPTH:
+            offsets[i] = (hit - p).dot(out)
+    return straight + fill_gaps(offsets)[:, None] * np.array(outs)
+
+
+def along_the_arch(points, up, centre):
+    """The points in order from one end of the arch to the other, whatever the order they were clicked in."""
+    u, v = plane_axes(up)
+    rel = np.array([tuple(p - centre) for p in points])
+    theta = np.arctan2(rel @ v, rel @ u)
+    order = np.argsort(theta)
+    gaps = np.diff(np.append(theta[order], theta[order[0]] + 2 * np.pi))
+    first = (np.argmax(gaps) + 1) % len(points)             # the arch's opening is the widest gap
+    return [points[i] for i in np.roll(order, -first)]
+
+
+_limits = {}                    # 'U' / 'L' / 'CAP' -> (key, polyline)
+
+
+def limit_line(scene, side, depsgraph):
+    """Polyline (N x 3) on the teeth through the visible coverage points of one arch ('U' / 'L'), or None: how far
+    the splint covers them. Only for the display; computed again when a point or the arch moves."""
+    points = [o.matrix_world.translation.copy() for o in coverage_points(scene, side) if o.visible_get()]
+    pieces = upper_pieces(scene) if side == 'U' else lower_pieces(scene)
+    if len(points) < 2 or not pieces:
+        return None
+    key = (tuple(tuple(p) for p in points), pieces_key(pieces))
+    if _limits.get(side, (None,))[0] != key:
+        up, centre = up_axis(scene), Vector(thinnest_axis(pieces)[1])
+        points = along_the_arch(points, up, centre)
+        ends = list(zip(points, outward_at(points, up, centre)))
+        parts = [drape_between(pieces, a, b, out_a, out_b, depsgraph) for (a, out_a), (b, out_b) in zip(ends, ends[1:])]
+        _limits[side] = (key, soft_line(np.concatenate([parts[0]] + [p[1:] for p in parts[1:]])))
+    return _limits[side][1]
+
+
+def pieces_key(pieces):
+    return tuple((o.name, o.data.name, len(o.data.vertices), tuple(tuple(row) for row in o.matrix_world)) for o in pieces)
+
+
+def cap_line(scene, curve, depsgraph):
+    """(polyline, clicked points) of the arch curve to draw. Seen along the insertion axis it is exactly the curve; where
+    the curve goes through a cusp it is lifted onto it, to stay in sight. None if there is no line yet."""
+    points = curve_points(curve)
+    line = sampled_curve(curve, depsgraph)
+    pieces = cap_pieces(scene) if scene.omfs_splint.kind == 'CHAPE' else []
+    if len(line) < 2 or not pieces:
+        return (np.array(line) if len(line) > 1 else None), points
+    key = (tuple(tuple(p) for p in line), pieces_key(pieces))
+    if _limits.get('CAP', (None,))[0] != key:
+        up = up_axis(scene)
+        lifted = []
+        for p in line:
+            hit = nearest_hit(pieces, p + up * CENTRE_REACH, -up, depsgraph)
+            lifted.append(tuple(hit if hit is not None and (hit - p).dot(up) > 0 else p))
+        _limits['CAP'] = (key, soft_line(np.array(lifted)))
+    return _limits['CAP'][1], points
+
+
+_ball = None
+
+
+def _draw_limits():
+    """The splint's limit on each arch and the cap's curve: blue balls on the clicked points, joined by a solid tube
+    (surgeon, 2026-12-27). Hidden by the teeth in front of them, where they stay faintly visible."""
+    global _ball
     context = bpy.context
-    obj = find_curve(context.scene)
-    if obj is None or not obj.visible_get():
+    scene, rv3d = context.scene, context.region_data
+    if rv3d is None:
         return
-    line = sampled_curve(obj, context.evaluated_depsgraph_get())
-    points = curve_points(obj)
-    gpu.state.depth_test_set('NONE')
+    centres = [o.matrix_world.translation for o in all_points(scene) if o.visible_get()]
+    curve = find_curve(scene)
+    curve = curve if curve is not None and curve.visible_get() else None
+    if not centres and curve is None:
+        return
+    depsgraph = context.evaluated_depsgraph_get()
+    lines = [limit_line(scene, side, depsgraph) for side in 'UL'] if centres else []
+    if curve is not None:
+        line, points = cap_line(scene, curve, depsgraph)
+        lines.append(line)
+        centres = centres + points
+    if _ball is None:
+        _ball = point_balls.unit_sphere(rings=20, segments=32)
+    verts, tris = _ball
+    parts = [(verts * params.SPLINT_BALL_RADIUS + np.array(c), verts, tris, params.SPLINT_BALL_COLOUR) for c in centres]
+    parts += [(*point_balls.tube(line, params.SPLINT_TUBE_RADIUS), params.SPLINT_TUBE_COLOUR)
+              for line in lines if line is not None]
+    if not parts:
+        return
+    gpu.state.face_culling_set('BACK')
     gpu.state.blend_set('ALPHA')
-    if len(line) > 1:
-        shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
-        shader.uniform_float("viewportSize", (context.region.width, context.region.height))
-        shader.uniform_float("lineWidth", 4.0)
-        shader.uniform_float("color", CURVE_COLOUR)
-        batch_for_shader(shader, 'LINE_STRIP', {"pos": line}).draw(shader)
-    if points:
-        dots = gpu.shader.from_builtin('POINT_UNIFORM_COLOR')
-        gpu.state.point_size_set(11.0)
-        dots.uniform_float("color", (1.0, 1.0, 1.0, 1.0))
-        batch_for_shader(dots, 'POINTS', {"pos": points}).draw(dots)
-        gpu.state.point_size_set(1.0)
+    gpu.state.depth_test_set('GREATER')
+    shader, batch = point_balls.solid_batch(rv3d, parts, alpha=params.SPLINT_LIMIT_HIDDEN)
+    batch.draw(shader)
     gpu.state.blend_set('NONE')
-
-
-def _draw_numbers():
-    context = bpy.context
-    obj = find_curve(context.scene)
-    if obj is None or not obj.visible_get():
-        return
-    font = 0
-    blf.size(font, 13 * context.preferences.system.ui_scale)
-    blf.color(font, *CURVE_COLOUR)
-    blf.enable(font, blf.SHADOW)
-    blf.shadow(font, 3, 0.0, 0.0, 0.0, 1.0)
-    for i, p in enumerate(curve_points(obj), start=1):
-        xy = location_3d_to_region_2d(context.region, context.region_data, p)
-        if xy is not None:
-            blf.position(font, xy.x + 8, xy.y + 8, 0)
-            blf.draw(font, str(i))
-    blf.disable(font, blf.SHADOW)
+    gpu.state.depth_test_set('LESS_EQUAL')
+    gpu.state.depth_mask_set(True)
+    shader, batch = point_balls.solid_batch(rv3d, parts, gloss=0.3)
+    batch.draw(shader)
+    gpu.state.depth_mask_set(False)
+    gpu.state.depth_test_set('NONE')
+    gpu.state.face_culling_set('NONE')
 
 
 _draw_handles = []
@@ -1555,8 +1650,7 @@ def register():
         bpy.utils.register_class(cls)
     bpy.types.Scene.omfs_splint = bpy.props.PointerProperty(type=OMFS_SplintProperties)
     if not bpy.app.background:
-        _draw_handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw_curve, (), 'WINDOW', 'POST_VIEW'))
-        _draw_handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw_numbers, (), 'WINDOW', 'POST_PIXEL'))
+        _draw_handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw_limits, (), 'WINDOW', 'POST_VIEW'))
 
 
 def unregister():

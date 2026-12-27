@@ -2892,6 +2892,48 @@ def cover(scene, upper, lower, top=12.0, bottom=6.0, angles=(20, 90, 160)):
     bpy.context.view_layer.update()
 
 
+def test_splint_limit_drawing():
+    """The tube drawn between the splint's points lies on the teeth's buccal side, whatever the clicking order; the cap's
+    line stays over its curve and never sinks into the teeth."""
+    scene = bpy.context.scene
+    props = scene.omfs_splint
+    upper, lower = tube_scan("Limit upper", 12.0, 96), tube_scan("Limit lower", 0.0, 96)
+    bpy.context.view_layer.update()
+    props.kind, props.upper, props.lower = 'FINAL', upper, lower
+    depsgraph = bpy.context.evaluated_depsgraph_get
+    cover(scene, upper, lower, angles=(90,))
+    assert splint.limit_line(scene, 'U', depsgraph()) is None, "one point: no line yet"
+    cover(scene, upper, lower, angles=(90, 160, 20, 55))
+    for side, z in (('U', 12.0), ('L', 6.0)):
+        points = [np.array(o.matrix_world.translation) for o in splint.coverage_points(scene, side)]
+        line = splint.limit_line(scene, side, depsgraph())
+        angles = np.degrees(np.arctan2(line[:, 1] - 500, line[:, 0]))
+        assert (np.diff(angles) > 0).all() or (np.diff(angles) < 0).all(), "from one end to the other, never backwards"
+        assert all(np.linalg.norm(line - p, axis=1).min() < 0.5 for p in points), "through every point"
+        assert np.abs(line[:, 2] - z).max() < 0.05, "at the height of the points"
+    r = np.linalg.norm(splint.limit_line(scene, 'U', depsgraph())[:, :2] - (0, 500), axis=1)
+    assert np.abs(r - 50).max() < 0.3, f"on the buccal surface: {r.min():.2f} to {r.max():.2f}"
+    verts, normals, tris = point_balls.tube(splint.limit_line(scene, 'U', depsgraph()), 0.4)
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1.0) and tris.max() == len(verts) - 1
+
+    first = splint.coverage_points(scene, 'U')[0]            # a point slid along its tooth: the line follows
+    first.matrix_world = Matrix.Translation((0, 550, 14.0))
+    bpy.context.view_layer.update()
+    assert splint.limit_line(scene, 'U', depsgraph())[:, 2].max() > 13.5
+
+    props.kind, props.cap_arch = 'CHAPE', lower
+    for a in (150, 90, 30):
+        splint.add_point(scene, Vector((45 * np.cos(radians(a)), 500 + 45 * np.sin(radians(a)), 3.0)), depsgraph())
+    curve = splint.find_curve(scene)
+    line, points = splint.cap_line(scene, curve, depsgraph())
+    off = np.linalg.norm(line[:, :2] - (0, 500), axis=1) - 45
+    crown = 8 * np.sqrt(1 - (off / 5) ** 2)                  # the tube's top there
+    assert len(points) == 3 and (line[:, 2] - crown).min() > -0.3, f"in the crowns: {(line[:, 2] - crown).min():.2f}"
+    bpy.ops.omfs.arch_curve_clear()
+    for obj in splint.all_points(scene) + [upper, lower]:
+        bpy.data.objects.remove(obj)
+
+
 def test_splint_arch_sources():
     """Splint and cap on any dental STL or on the plan's teeth, whole or cut into segments (surgeon, 2026-12-21)."""
     from omfs_planner import bony_segments

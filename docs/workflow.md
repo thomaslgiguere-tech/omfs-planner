@@ -959,7 +959,9 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
   1. Coverage points *(done)*: "Placer / glisser les points". One click on the **buccal surface** of the
      teeth where the splint must stop covering them, upper and lower (a few per side, one in front);
      click-drag a point to slide it on its tooth; Backspace removes the last. Each point is an Empty, child
-     of its arch (it follows the arch's movement). At least one upper and one lower.
+     of its arch (it follows the arch's movement). At least one upper and one lower. Drawn as solid blue
+     balls joined along the teeth by an olive tube, the buccal limit (surgeon, 2026-12-27, from a picture);
+     what the teeth hide stays faintly visible. The tube stops at the last point, the splint goes further (3.).
   2. Two smooth surfaces, no thickness: the top one through the upper points, the bottom one through the
      lower points, interpolated along the arch (smoothed over 6 mm, flat past the end points), across
      the arch perpendicular to the insertion axis (one buccal point per spot decides both sides).
@@ -994,7 +996,8 @@ lets the mandible rotate about the condyles. It builds on what exists, nothing i
      molar on one side to the other through the incisors; Backspace removes the last one. For a
      splint, each click is moved halfway between the lower and upper occlusal surfaces on the vertical
      (reference frame up), so the curve runs through the middle of the bite. Bezier curve with
-     automatic handles: passes through every point. Drawn thick in orange, points numbered, on top.
+     automatic handles: passes through every point. Drawn like the splint's limit: blue balls, olive tube, lifted
+     onto the cusps it goes through (display only).
      "Modifier": Edit Mode on the curve with snapping onto the surfaces (G, X, Tab).
   2. Parametric blank *(done)*: a closed slab along the curve, ending with it (no distal extension:
      surgeon, 2026-10-31; where the curve stops, the splint stops). Width measured on the scans every
