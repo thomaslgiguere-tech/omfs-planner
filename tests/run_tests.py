@@ -1326,6 +1326,16 @@ def test_snapshot_helpers():
     scene.omfs_section.orientation, scene.omfs_section.offset = 'AXIAL', 0.0
 
 
+def test_workshop_brushes_exist():
+    """Every sculpt brush of the workshop is in Blender's essentials (a renamed asset would only fail on the click),
+    with its button in section 7."""
+    path = Path(bpy.utils.system_resource('DATAFILES')) / "assets/brushes/essentials_brushes-mesh_sculpt.blend"
+    with bpy.data.libraries.load(str(path)) as (there, _here):
+        missing = set(guide_workshop.BRUSHES) - set(there.brushes)
+    assert not missing, missing
+    assert guide_workshop.TOOLS['BRUSH_INFLATE'].section == 'SCULPT'
+
+
 def test_segmental_cut_candidates():
     """Segmentaire: on a synthetic upper arch (12 touching teeth on a U, crowns down, a flat palate above), one
     candidate cut per contact, through the contact; chosen cuts and the midline make numbered segments."""

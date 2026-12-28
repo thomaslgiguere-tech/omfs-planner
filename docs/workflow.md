@@ -399,7 +399,8 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
 - Sculpt section, workshop section 7 (surgeon, 2026-11-02: sculpt almost any object, mainly the
   guide, to soften it, with the intrados masked; mask from a sharp-angle control and from a precise
   selection): any free mesh (guide, cap, arm; never anatomy), modifiers applied first. Brushes
-  Smooth / Flatten / Clay Strips / Grab, "smooth all unmasked" filter, the usual mask tools. Three ways
+  Smooth / Flatten / Clay Strips / Inflate (surgeon, 2026-12-28: thicken in place what is too thin to print) /
+  Grab, "smooth all unmasked" filter, the usual mask tools. Three ways
   to protect the intrados:
   - distance to the bone (former "Polir l'extérieur", moved here);
   - "Découper en zones par angle aigu": face sets split wherever neighbouring faces fold more than the

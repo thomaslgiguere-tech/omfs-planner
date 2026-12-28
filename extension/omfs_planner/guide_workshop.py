@@ -33,13 +33,16 @@ BRUSHES = {   # section 7: essentials brush -> (label, icon, what it does, Meshm
                          "Ramène la surface vers un plan moyen (Ctrl: au contraire, accentue).", "Sculpt > Flatten"),
     "Clay Strips": ("Pinceau Clay Strips (ajouter)", 'ADD',
                     "Ajoute de la matière par bandes (Ctrl: en retire), pour renforcer ou combler.",
-                    "Sculpt > Draw / Inflate"),
+                    "Sculpt > Draw"),
+    "Inflate/Deflate": ("Pinceau Inflate (gonfler)", 'FULLSCREEN_ENTER',
+                        "Pousse la surface vers l'extérieur selon sa normale: épaissit une zone mince sans changer sa "
+                        "forme (Ctrl: dégonfle).", "Sculpt > Inflate"),
     "Grab": ("Pinceau Grab (tirer)", 'VIEW_PAN',
              "Attrape la surface et la déplace avec la souris, sans ajouter de matière.", "Sculpt > Drag"),
 }
 # Shown under every tool of section 7: the keys worth knowing with a brush in hand (Sculpt Mode).
 SCULPT_KEYS = ("Raccourcis en Sculpture (souris dans la vue):\n"
-               "• Ctrl + glisser: effet inverse (+ ↔ −): Clay Strips retire, Flatten accentue, Mask efface\n"
+               "• Ctrl + glisser: effet inverse (+ ↔ −): Clay Strips retire, Inflate dégonfle, Flatten accentue, Mask efface\n"
                "• F puis bouger la souris: taille du pinceau (clic pour valider)\n"
                "• Maj+F puis bouger la souris: force du pinceau\n"
                "• Maj + glisser: lisser, quel que soit le pinceau\n"
