@@ -503,6 +503,7 @@ class Job:
 
 _jobs = {}        # part name -> Job
 _changed = {}     # part name -> (signature last seen, time it was first seen)
+_asked = set()    # names of the parts "Recalculer les supports" was clicked for: one run each, even with Auto off
 _raft_key = [None]
 
 
@@ -543,7 +544,8 @@ def tick_part(scene, part, now):
         clear_supports(scene, part, current)
         return True
     drop(scene, part)
-    if job is None and scene.omfs_print.live:
+    if job is None and (scene.omfs_print.live or part.name in _asked):
+        _asked.discard(part.name)
         try:
             _jobs[part.name] = Job(scene, part)
             props.state, props.message = 'RUN', ""
@@ -1113,6 +1115,7 @@ class OMFS_OT_print_refresh(bpy.types.Operator):
     def execute(self, context):
         for part in parts(context.scene):
             part.omfs_print.done = ""
+            _asked.add(part.name)
         _changed.clear()
         return {'FINISHED'}
 

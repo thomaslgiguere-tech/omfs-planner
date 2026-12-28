@@ -144,6 +144,8 @@ class OMFS_PT_print_supports(PrintPanel):
             col.prop(props, "raft_lip")
         for part in print_scene.parts(scene):
             icon, text = print_scene.STATES.get(part.omfs_print.state, ('BLANK1', ""))
+            if part.omfs_print.state == 'WAIT' and not props.live and part.name not in print_scene._asked:
+                icon, text = 'FILE_REFRESH', "à recalculer (bouton ci-dessous)"      # nothing is running
             if text:
                 layout.label(text=f"{part.name}: {text}", icon=icon)
             if part.omfs_print.message:

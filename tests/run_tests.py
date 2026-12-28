@@ -11,6 +11,7 @@ import shutil
 import sys
 from math import atan2, degrees, radians
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -4211,6 +4212,41 @@ def test_print_scene_copies_and_checks():
     guide.omfs_print.pick = False
     for obj in (guide, bone):
         bpy.data.objects.remove(obj)
+
+
+def test_print_recalculate_button_without_auto():
+    """With "Auto" off, a turned part waits, and "Recalculer les supports" starts one run, once (it started none:
+    surgeon, 2026-12-28, "en attente" for ever)."""
+    started = []
+
+    class FakeJob:
+        def __init__(self, scene, part):
+            started.append(part.name)
+            self.made_for, self.error, self.cancel = print_scene.signature(scene, part), None, threading.Event()
+            self.result = print_chain.SupportPreview(np.zeros((0, 3)), np.zeros((0, 3), int), np.zeros((0, 4), int), 5.0, 1.0, 10, [])
+            self.thread = threading.Thread(target=lambda: None)      # never started: not alive, so finished
+
+    def ticks(start):
+        for i in range(5):
+            print_scene.tick_part(plate, part, start + i)
+    real, print_scene.Job = print_scene.Job, FakeJob
+    try:
+        bpy.ops.omfs.print_test_piece()
+        plate = print_scene.print_scene()
+        part = print_scene.parts(plate)[0]
+        plate.omfs_print.live = False
+        ticks(100.0)
+        assert not started and part.omfs_print.state == 'WAIT', "Auto off: nothing starts by itself"
+        with bpy.context.temp_override(scene=plate):
+            bpy.ops.omfs.print_refresh()
+        ticks(200.0)
+        assert started == [part.name] and part.omfs_print.state == 'OK', (started, part.omfs_print.state)
+        part.rotation_euler.x += 0.2
+        ticks(300.0)
+        assert len(started) == 1 and part.omfs_print.state == 'WAIT', "turned again: waits for the button again"
+    finally:
+        print_scene.Job = real
+        remove_print_scene()
 
 
 def test_print_test_piece_to_goo():
