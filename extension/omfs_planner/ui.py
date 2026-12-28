@@ -6,7 +6,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import analysis, crown_fusion, cylinders, distance_map, pins, guide_workshop, landmarks, installation, measure, model_base, new_case, screws, locking, movement, occlusion, occlusion_prepare, occlusion_segments, occlusion_seating, opening_relief, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, view
+from . import analysis, crown_fusion, cylinders, distance_map, pins, guide_workshop, landmarks, installation, measure, model_base, new_case, screws, locking, movement, occlusion, occlusion_prepare, occlusion_segments, occlusion_seating, opening_relief, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, tooth_bone, view
 
 
 def draw_text(layout, context, text):
@@ -1576,6 +1576,34 @@ def draw_modifiers(layout, obj):
             col.prop(mod, field)
 
 
+class OMFS_PT_tooth_bone(bpy.types.Panel):
+    bl_label = "Modèle: dents + os en un seul volume"
+    bl_idname = "OMFS_PT_tooth_bone"
+    bl_parent_id = "OMFS_PT_guide"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "OMFS"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        settings = context.scene.omfs_tooth_bone
+        draw_text(layout, context, "Pour imprimer: comble l'espace mince autour des racines, unit les dents à l'os et "
+                                   "vérifie le résultat. Les originaux sont cachés, jamais modifiés.")
+        for name, used in zip(("bone", "teeth"), tooth_bone.sources(context.scene)):
+            layout.prop(settings, name)
+            if getattr(settings, name) is None:
+                layout.label(text=f"   par défaut: {used.name}" if used else "   à choisir", icon='LINKED')
+        layout.prop(settings, "gap")
+        layout.operator("omfs.merge_tooth_bone", icon='SELECT_EXTEND')
+        model = tooth_bone.last_model(context.scene)
+        if model is not None:
+            pieces, holes = model[tooth_bone.REPORT]
+            good = pieces == 1 and holes == 0
+            draw_text(layout, context, f"{model.name}: un seul volume fermé à la fusion" if good else
+                      f"{model.name}: {pieces} morceaux, {holes} arêtes à corriger. Augmentez l'espace comblé.")
+
+
 class OMFS_PT_guide_recipe(bpy.types.Panel):
     bl_label = "Recette pas à pas"
     bl_idname = "OMFS_PT_guide_recipe"
@@ -1599,7 +1627,7 @@ GUIDE_SECTION_PANELS = tuple(make_guide_section(*s) for s in guide_workshop.SECT
 
 classes = (OMFS_PT_case, OMFS_PT_view, OMFS_PT_section, OMFS_PT_registration, OMFS_PT_landmarks, OMFS_PT_reference_frame, OMFS_PT_osteotomy,
            OMFS_PT_movement, OMFS_PT_occlusion, OMFS_PT_splint, OMFS_PT_model, OMFS_PT_text,
-           OMFS_PT_guide, *GUIDE_SECTION_PANELS, OMFS_PT_guide_recipe)
+           OMFS_PT_guide, *GUIDE_SECTION_PANELS, OMFS_PT_tooth_bone, OMFS_PT_guide_recipe)
 
 
 def register():

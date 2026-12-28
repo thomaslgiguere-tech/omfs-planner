@@ -33,6 +33,11 @@ GUIDE_CLEARANCE = 0.10          # mm gap between bone and guide (fit)
 SELECT_FLAT_ANGLE = 40.0        # deg, "linked flat faces": stops at the rim of the guide
 DENSIFY_CUTS = 1                # cuts per edge of "Densifier la sélection" (1 = each triangle into 4)
 GUIDE_REMESH_VOXEL = 0.2        # mm, voxel size when remeshing a guide watertight
+TOOTH_BONE_GAP = 1.0            # mm, teeth + bone in one model: thinner gaps around the roots are filled
+TOOTH_BONE_VOXEL = 0.2          # mm, grid of the distances the filler is computed on
+TOOTH_BONE_HOLE = 60            # edges: bigger holes of the bone or teeth are not closed (error instead)
+TOOTH_BONE_MIN_PIECE = 5.0      # mm3: loose crumbs smaller than this are left out of the model
+TOOTH_BONE_VOLUME_MIN = 0.98    # of the expected volume: under it, the Boolean union did not work
 TRIM_PLANE_SIZE = 60.0          # mm, side of the plane cut's handle (the cut itself is unbounded)
 TRIM_BOX_SIZE = 400.0           # mm, half-space box behind the plane cut (bigger than any jaw)
 ERASE_FILL_EDGE_FACTOR = 1.5    # Erase & Fill: patch edges longer than this x the rim's mean edge are split

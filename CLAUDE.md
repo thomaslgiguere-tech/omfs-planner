@@ -65,6 +65,8 @@ extension/omfs_planner/      Blender extension (blender_manifest.toml): operator
                              clicks, Boolean cutter), print check and STL export
   model_base.py              Création de modèle: open arch scan closed into a printable model (wall,
                              flat base, bar on a horseshoe; teeth zone never trimmed)
+  tooth_bone.py              "Fusionner dents + os": one closed printable solid from the bone and its teeth (copies cleaned,
+                             thin gap around the roots filled on a distance grid, Boolean union, result checked)
   tidy.py                    used helper objects (Boolean operands no longer needed) moved to
                              a hidden "Outils utilisés" collection, back if needed again
   section.py                 Section & Analysis: section plane, slab (clipping), radiograph view

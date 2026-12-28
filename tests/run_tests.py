@@ -29,7 +29,7 @@ from mathutils.bvhtree import BVHTree  # noqa: E402
 import bmesh  # noqa: E402
 from omfs_planner import locking  # noqa: E402
 from omfs_planner import crown_fusion, measure, occlusion_prepare, occlusion_segments, occlusion_segment_seat, ortho_movement  # noqa: E402
-from omfs_planner import analysis, point_balls, soft_tissue, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, mandible_fusion, ortho_osteotomy, new_case, installation  # noqa: E402
+from omfs_planner import tooth_bone, analysis, point_balls, soft_tissue, distance_map, guide_workshop, landmarks, movement, occlusion, occlusion_seating, osteotomy, params, reference_frame, registration, roles, section, section_contours, snapshot, splint, splint_holes, text_labels, cylinders, pins, model_base, tidy, screws, sleeves, trim, print_chain, print_profiles, print_scene, volume_scene, mandible_fusion, ortho_osteotomy, new_case, installation  # noqa: E402
 
 omfs_planner.register()
 
@@ -1324,6 +1324,85 @@ def test_snapshot_helpers():
         assert tuple(result.size) == (70, 50), result.size
         bpy.data.images.remove(result)
     scene.omfs_section.orientation, scene.omfs_section.offset = 'AXIAL', 0.0
+
+
+def test_tooth_bone_merge():
+    """Teeth and bone in one closed piece, though a gap runs all around the root and the bone lacks a triangle; the
+    crown and the sources unchanged; objects too far apart refused."""
+    scene = bpy.context.scene
+    bone = box_object("Merge bone", 'BONE', (0, 0, 0), (30, 20, 20))
+    socket = box_object("Merge socket", 'OTHER', (0, 0, 6), (6.8, 6.8, 12))
+    mod = bone.modifiers.new("socket", 'BOOLEAN')
+    mod.operation, mod.object = 'DIFFERENCE', socket
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(bone.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bone.modifiers.clear()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[0]], context='FACES_ONLY')
+    bm.faces.new([bm.verts.new(co) for co in ((40, 40, 40), (43, 40, 40), (40, 43, 40))])   # a stray triangle
+    bm.to_mesh(bone.data)
+    bm.free()
+    bpy.data.objects.remove(socket)
+    tooth = box_object("Merge tooth", 'TEETH', (0, 0, 10), (6, 6, 19))   # 0.4 mm around, 0.5 mm below, 9.5 mm out
+    before = [[tuple(v.co) for v in o.data.vertices] for o in (bone, tooth)]
+    settings = scene.omfs_tooth_bone
+    settings.bone, settings.teeth, settings.gap = bone, tooth, 1.0
+    assert bpy.ops.omfs.merge_tooth_bone() == {'FINISHED'}
+    model = bpy.context.active_object
+    assert list(model[tooth_bone.REPORT]) == [1, 0], list(model[tooth_bone.REPORT])
+    assert print_scene.open_edges(model.data) == 0
+    full = 30 * 20 * 20 + 6 * 6 * 9.5
+    assert full - 1 < volume(model) < full + 30, f"solid, with a small fillet at the neck: {volume(model):.1f}"
+    crown = [v.co for v in model.data.vertices if v.co.z > 11.3]
+    assert crown and all(abs(max(abs(c.x), abs(c.y)) - 3) < 1e-4 or abs(c.z - 19.5) < 1e-4 for c in crown), "crown changed"
+    assert before == [[tuple(v.co) for v in o.data.vertices] for o in (bone, tooth)], "sources modified"
+    assert bone.hide_get() and tooth.hide_get() and scene.omfs_guide.guide == model
+
+    tooth.location.z = 30
+    bpy.context.view_layer.update()
+    try:
+        bpy.ops.omfs.merge_tooth_bone()
+        raise AssertionError("teeth far from the bone should be refused")
+    except RuntimeError as error:
+        assert "l'un de l'autre" in str(error)
+    tooth.location.z = 10
+    bm = bmesh.new()
+    bm.from_mesh(tooth.data)
+    bmesh.ops.delete(bm, geom=list(bm.faces)[:3], context='FACES')
+    bm.to_mesh(tooth.data)
+    bm.free()
+    params.TOOTH_BONE_HOLE, kept = 3, params.TOOTH_BONE_HOLE
+    try:
+        bpy.ops.omfs.merge_tooth_bone()
+        raise AssertionError("open teeth should be refused")
+    except RuntimeError as error:
+        assert "ouvert" in str(error), error
+    finally:
+        params.TOOTH_BONE_HOLE = kept
+    scene.omfs_guide.guide = settings.bone = settings.teeth = None
+    for obj in (bone, tooth, model):
+        bpy.data.objects.remove(obj)
+
+
+def test_tooth_bone_shared_edge():
+    """Two cubes touching along one edge only: every edge gets exactly two triangles, nothing moves."""
+    a, b = box_object("Edge a", 'OTHER', (0, 0, 0), (2, 2, 2)), box_object("Edge b", 'OTHER', (2, 2, 0), (2, 2, 2))
+    bm = bmesh.new()
+    for obj in (a, b):
+        bm.from_mesh(obj.data)
+        bpy.data.objects.remove(obj)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    co = np.array([v.co for v in bm.verts], float)
+    tris = np.array([[v.index for v in f.verts] for f in bm.faces])
+    bm.free()
+    assert (tooth_bone.edge_uses(tris, len(co))[2] == 4).sum() == 1
+    out, split = tooth_bone.split_shared_edges(co, tris)
+    assert (tooth_bone.edge_uses(split, len(out))[2] == 2).all()
+    assert abs(tooth_bone.signed_volumes(out, split).sum() - 16) < 1e-6
 
 
 def test_workshop_brushes_exist():

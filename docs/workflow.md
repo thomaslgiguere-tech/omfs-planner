@@ -366,6 +366,16 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
    modificateurs" before polishing) is remembered on the part and dug again after any later union that
    reaches its cutter (a pin boss over a sleeve bore must never close the sleeve's passage).
 
+### Teeth and bone in one model (surgeon, 2026-12-28)
+
+- The segmentation gives the bone and its teeth as two meshes; a printed model needs one closed volume.
+- "Mode création" > "Modèle: dents + os en un seul volume" > **Fusionner dents + os**: bone and teeth (by default the
+  mandible and the lower teeth), as displayed, become a new object. The space around the roots thinner than the gap
+  (1.0 mm, adjustable) is filled, then everything is united and checked (one piece, closed, expected volume).
+- The crowns are unchanged, except a small fillet at the neck, never higher than the gap above the bone. Inner
+  cavities (pulp, voids in the bone) and crumbs are left out: the model is solid.
+- The originals are hidden, never modified. The model is a snapshot: after a new movement, merge again.
+
 ### Tool 1: surface-to-shell
 
 - User selects (paints) the bone surface to be covered.
