@@ -1372,6 +1372,24 @@ def test_segmental_cut_candidates():
     bpy.context.view_layer.update()
     assert_close(copy.matrix_world.translation, (0, 3, 1), "the copy moves with the block")
     assert upper.matrix_world == Matrix(), "the scan doesn't"
+
+    # choosing the cuts: map off, springs hidden, lower arch see-through; everything given back after
+    lower_before, color = scene.omfs_occlusion.lower, (0.2, 0.4, 0.6, 0.9)
+    see = bpy.data.objects.new("Seg see-through", bpy.data.meshes.new("Seg see-through"))
+    scene.collection.objects.link(see)
+    see.color = color
+    scene.omfs_occlusion.lower = see
+    before = occlusion_segments.clear_view(bpy.context)
+    assert abs(see.color[3] - params.SEG_LOWER_ALPHA) < 1e-6 and spring_point.hide_get()
+    occlusion_segments.restore_view(bpy.context, before)
+    assert_close(see.color, color, "the lower arch's colour given back")
+    assert not spring_point.hide_get() and not scene.omfs_segmental.lower_faded and len(see.keys()) == 0
+    scene.omfs_segmental.lower_faded = True      # by hand, then another lower arch is chosen
+    scene.omfs_occlusion.lower = lower_before
+    scene.omfs_segmental.lower_faded = False
+    assert_close(see.color, color, "an arch no longer chosen gets its colour back too")
+    bpy.data.objects.remove(see)
+    assert not occlusion_segments.is_split(scene)
     st = occlusion_segments.state(copy)   # read at position zero, whatever the block did
     bpy.data.objects.remove(spring_point)
     arch = st['arch']
@@ -1412,6 +1430,12 @@ def test_segmental_cut_candidates():
         o.matrix_world = Matrix.Translation((0, -3, -1)) @ o.matrix_world
         o.omfs_setup.preop = o.matrix_world
     assert [o.name for o in pieces] == ["Segment 1", "Segment 2", "Segment 3"] and not copy.visible_get()
+    assert occlusion_segments.is_split(scene)
+    try:   # the hidden whole arch must not be moved under its segments
+        bpy.ops.omfs.seat_occlusion()
+        raise AssertionError("whole-arch seating accepted on a split arch")
+    except RuntimeError as error:
+        assert "segments" in str(error), error
     assert abs(sum(area(o) for o in pieces) - whole) < 1e-3 * whole, (sum(area(o) for o in pieces), whole)
     assert [o.omfs_setup.anterior for o in pieces] == [False, True, False]
     assert [o.omfs_setup.hold for o in pieces] == [70.0, 100.0, 70.0], "the incisors' angulation: 100 %"

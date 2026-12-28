@@ -934,7 +934,8 @@ def show_map(context, on):
     context.scene.omfs_occlusion.show_map = on
     if on:
         write_overlap_map(context.scene)
-    set_points_hidden(context.scene, on)
+    from . import occlusion_segments
+    set_points_hidden(context.scene, on or occlusion_segments.is_split(context.scene))
     set_map_shading(context, on)   # off: back to the role colours
 
 
@@ -1192,6 +1193,10 @@ class OMFS_OT_seat_occlusion(bpy.types.Operator):
     def ready(self, context):
         scene = context.scene
         from . import occlusion_segments
+        if occlusion_segments.is_split(scene):
+            self.report({'ERROR'}, "L'arcade du haut est en segments : assoyez chaque segment, ou « Recoller » pour "
+                                   "reprendre l'assise en un morceau")
+            return False
         occlusion_segments.adopt(scene)   # a set-up copy made before: it takes the scan's place first
         if not arches_ready(scene):
             self.report({'ERROR'}, "Choisissez d'abord l'arcade du haut et l'arcade du bas")

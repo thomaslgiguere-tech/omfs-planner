@@ -374,6 +374,7 @@ SEG_CHOSEN_COLOUR = (1.0, 0.45, 0.05, 1.0)      # orange
 SEG_MIDLINE_COLOUR = (0.6, 0.05, 0.05, 1.0)     # dark red: the palatal midline cut, always there
 SEG_COLOURS = ((0.35, 0.65, 1.0, 0.28), (1.0, 0.55, 0.25, 0.28), (0.4, 0.9, 0.45, 0.28), (0.85, 0.4, 0.9, 0.28),
                (1.0, 0.9, 0.3, 0.28), (0.3, 0.9, 0.9, 0.28), (1.0, 0.4, 0.5, 0.28))   # segment tints
+SEG_LOWER_ALPHA = 0.25        # opacity of the lower arch while the cuts are chosen (1 = opaque)
 SEG_HOLD_DEFAULT = 70.0       # %: angulation hold of a segment (the anterior one, with the incisors: 100 %)
 SEG_HOLD_STIFFNESS = 500.0    # mm² per rad²: rotational spring at 50 % (at h %: x h / (100 - h)); patient: 70 % -> 0.8 degrees
 SEG_CURVE_SHARE = 0.5         # share of the guidance given to the contact-curve springs ("Selon la courbe")

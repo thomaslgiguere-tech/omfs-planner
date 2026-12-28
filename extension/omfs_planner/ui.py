@@ -784,10 +784,20 @@ class OMFS_PT_occlusion(bpy.types.Panel):
                 row.operator("omfs.show_hidden", icon='HIDE_OFF')
             if any(a.omfs_untrimmed is not None for a in occlusion_prepare.arches(context.scene)):
                 row.operator("omfs.restore_borders", icon='LOOP_BACK')
+            # one sequence for every case: the arch seated in one piece, then cut into segments only if wanted
+            split = occlusion_segments.is_split(context.scene)
+            if not split:
+                self.draw_preposition(context, layout.box(), props)
+            ready = occlusion_seating.arches_ready(context.scene)
+            if ready:
+                box = layout.box()
+                self.draw_seating(context, box, props, split)
+                if not split:
+                    self.draw_overlap(context, box, props)
             self.draw_segmental(context, layout.box(), props)
-            self.draw_preposition(context, layout.box(), props)
+            if ready and split:   # after the segments: what they are checked with
+                self.draw_overlap(context, layout.box(), props)
         if occlusion_seating.arches_ready(context.scene):
-            self.draw_seating(context, layout.box(), props)
             from . import occlusion_record
             row = layout.row(align=True)
             row.scale_y = 1.3
@@ -795,20 +805,23 @@ class OMFS_PT_occlusion(bpy.types.Panel):
             row.operator("omfs.validate_occlusion", icon='CHECKMARK' if done else 'PINNED',
                          text="Occlusion validée : revalider" if done else "Valider l'occlusion")
 
-    def draw_seating(self, context, box, props):
+    def draw_seating(self, context, box, props, split):
         scene = context.scene
-        row = box.row(align=True)
-        row.label(text="Assise : le haut sur le bas fixe", icon='SNAP_FACE')
-        if occlusion_seating.occlusion_points(scene):   # one click: points, springs and anterior zone lines
-            visible = occlusion_seating.points_visible(scene)
-            row.operator("omfs.toggle_occlusion_points", text="Ressorts", icon='HIDE_OFF' if visible else 'HIDE_ON',
-                         depress=visible)
+        box.label(text="Étape 1 : asseoir en un morceau", icon='CHECKMARK' if split else 'SNAP_FACE')
+        if split:
+            draw_text(box, context, "L'arcade est en segments. « Recoller » (étape 2) pour reprendre l'assise en un morceau.")
+            return
         if props.upper.omfs_reg.rms < 0:
             warn = box.column()
             warn.alert = True
             draw_text(warn, context, "Arcade du haut non recalée sur le CBCT : l'assise la pose sur le bas, mais "
                                      "son déplacement n'est pas encore celui du maxillaire.")
-        box.label(text="1. Ressorts (3 paires ou plus)")
+        row = box.row(align=True)
+        row.label(text="Ressorts (3 paires ou plus)")
+        if occlusion_seating.occlusion_points(scene):   # one click: points, springs and anterior zone lines
+            visible = occlusion_seating.points_visible(scene)
+            row.operator("omfs.toggle_occlusion_points", text="", icon='HIDE_OFF' if visible else 'HIDE_ON',
+                         depress=visible)
         pairs = occlusion_seating.point_pairs(scene)
         lengths = dict(zip((occlusion_seating.pair_key(up) for up, _low in pairs), occlusion_seating.spring_lengths(scene)))
         col = box.column(align=True)
@@ -830,7 +843,7 @@ class OMFS_PT_occlusion(bpy.types.Panel):
                 row.operator("omfs.delete_occlusion_pair", text="", icon='X').key = key
         col.operator("omfs.add_occlusion_pair", icon='ADD')
 
-        box.label(text="2. Asseoir")
+        box.label(text="Asseoir")
         col = box.column(align=True)
         col.prop(props, "spring_share")
         col.prop(props, "spring_release")
@@ -865,7 +878,9 @@ class OMFS_PT_occlusion(bpy.types.Panel):
             box.operator("omfs.toggle_ghost", text="Cacher le fantôme" if shown else "Fantôme de départ",
                          icon='GHOST_ENABLED' if shown else 'GHOST_DISABLED').arch = 'UPPER'
 
-        box.label(text="3. Chevauchement")
+    def draw_overlap(self, context, box, props):
+        scene = context.scene
+        box.label(text="Chevauchement")
         box.operator("omfs.toggle_overlap_map", text="Cacher la carte" if props.show_map else "Carte de chevauchement",
                      icon='COLOR', depress=props.show_map)
         if props.max_overlap >= 0:
@@ -908,17 +923,23 @@ class OMFS_PT_occlusion(bpy.types.Panel):
     def draw_segmental(self, context, box, props):
         scene = context.scene
         row = box.row(align=True)
-        row.label(text="Segmentaire (arcade du haut)", icon='MOD_EXPLODE')
+        row.label(text="Étape 2 : segmentaire (au besoin)", icon='MOD_EXPLODE')
         copy = occlusion_segments.setup_copy(scene, props.upper)
         if copy is not None:
             row.prop(scene.omfs_segmental, "show", text="", icon='HIDE_OFF' if scene.omfs_segmental.show else 'HIDE_ON')
-        box.operator("omfs.segmental_cuts", icon='SCULPTMODE_HLT')
+        pieces = occlusion_segments.segments_of(scene, copy) if copy is not None else []
+        block = occlusion.find_block(scene, 'UPPER')
+        if not pieces:
+            if block is None or occlusion.movement_summary(scene, block) is None:
+                draw_text(box, context, "Assoyez d'abord l'arcade en un morceau (étape 1) : les segments partiront "
+                                        "de cette position.")
+            box.operator("omfs.segmental_cuts", icon='SCULPTMODE_HLT')
+        box.prop(scene.omfs_segmental, "lower_faded", toggle=True, icon='XRAY')
         if copy is None:
             draw_text(box, context, "Sur une copie de l'arcade du haut : un trait médian palatin, et un trait proposé "
                                     "entre chaque dent (centré entre les racines). Cliquez ceux à faire.")
             return
         n = len(occlusion_segments.chosen(copy))
-        pieces = occlusion_segments.segments_of(scene, copy)
         if not pieces:
             st = occlusion_segments._state.get(copy.name)
             segments = st['count'] if st is not None and st.get('key') is not None else None
@@ -929,7 +950,8 @@ class OMFS_PT_occlusion(bpy.types.Panel):
                 row.operator("omfs.segmental_clear", text="", icon='TRASH')
                 box.operator("omfs.split_segments", icon='MOD_EXPLODE')
             return
-        draw_text(box, context, "Les postérieurs d'abord : Sélectionner, G / R pour l'approcher, puis Asseoir. "
+        draw_text(box, context, "Les segments partent de l'assise en un morceau : placez ceux qui restent à placer, les "
+                                "postérieurs d'abord (Sélectionner, G / R au besoin, puis Asseoir). "
                                 "Selon la courbe : ses points de contact suivent ceux de ses voisins.")
         for seg in pieces:
             sub = box.box()

@@ -595,6 +595,17 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
 - Typical bimaxillary order (surgeon, 2026-11-18): register each arch scan on the CBCT teeth, "Canner
   la position dentaire initiale", then this tab. The seating works on the dental STLs only and starts
   from that canned position zero, which every later "back to pre-op" returns to.
+- One sequence for every case (surgeon, 2026-12-27): nobody has to know beforehand whether the case is segmental.
+  1. Seat the upper arch **in one piece** (springs, "Asseoir l'occlusion", overlap map).
+  2. Only if wanted: "Segmentaire : choisir les traits", on the arch where it was just seated. During the choice the
+     lower arch turns see-through by itself (display only), the overlap map goes off and the springs are hidden;
+     Enter / Esc gives the lower arch and the springs back. A button keeps it see-through by hand.
+  3. "Séparer les segments": they start from the seated position ("Position de départ" returns there), so only the
+     ones still off need placing (Asseoir, Selon la courbe, G / R).
+  4. "Valider l'occlusion".
+  The tools themselves are unchanged. Once split, the whole arch's springs are hidden and seating it is
+  refused; "Recoller" goes back to it, springs included.
+  Cuts can still be chosen before the seating (the panel advises against it): old cases open as before.
 - First step (done, 2026-11-18), "Isoler et nettoyer les arcades", one button once both arches are chosen:
   - hides every other object in the scene, without exception (eye icon, nothing deleted; "Réafficher
     le reste" brings back exactly what was visible);
@@ -801,8 +812,8 @@ The streamlined start (OMFS tab > Nouveau cas): the CBCT alone is enough, the re
      Other source: import an occlusion (two STL already articulated, e.g. models mounted by hand), each
      registered rigidly onto its arch: the same kind of set-up.
      Segmental, step 1 (done, 2026-11-19; occlusion_segments.py): "Segmentaire : choisir les traits" in the
-     seating panel. A copy of the upper arch scan ("(montage)", at its position zero, not in any block; the scan
-     is hidden, never cut). On it:
+     seating panel. A copy of the upper arch scan ("(montage)") takes its place in the upper block, where the arch
+     was seated (since 2026-12-27 the cuts come after the seating in one piece); the scan is hidden, never cut. On it:
      - a palatal midline cut, always there (dark red): from behind the palate to just behind the central
        incisors (never between them), so every cut between two teeth ends on it;
      - between every two teeth, a candidate cut (black, dashed), found automatically: in thin slabs across the

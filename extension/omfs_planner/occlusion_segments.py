@@ -1,5 +1,8 @@
 """Segmental seating, first step: where the upper arch is cut into segments (surgeon, 2026-11-19).
 
+Comes after the seating of the upper arch in one piece, for every case (surgeon, 2026-12-27): the copy takes the
+seated scan's place, the cuts are chosen there (lower arch see-through meanwhile) and the segments start from there.
+
 Works on a copy of the upper arch scan (the occlusal set-up: the scan itself is never cut).
 - A cut along the palatal midline is there from the start: from behind the palate up to just behind the
   two central incisors (never between them). Every cut between two teeth ends on it, so a segment is
@@ -703,6 +706,8 @@ def split(scene, copy):
             item.other_co = other.matrix_world.inverted() @ (move @ Vector(cut['point']))
     copy.hide_set(True)
     scene.omfs_segmental.show = False
+    from . import occlusion_seating
+    occlusion_seating.set_points_hidden(scene, True)   # the whole arch's springs: no use to the segments
     return [obj for _k, obj in objects]
 
 
@@ -719,6 +724,53 @@ def unsplit(scene, copy):
             bpy.data.meshes.remove(mesh)
     copy.hide_set(False)
     scene.omfs_segmental.show = True
+    from . import occlusion_seating
+    occlusion_seating.set_points_hidden(scene, False)
+
+
+def is_split(scene):
+    """The upper arch is in segments: the whole arch is no longer seated, only its segments."""
+    upper = scene.omfs_occlusion.upper
+    copy = setup_copy(scene, upper) if upper is not None else None
+    return copy is not None and bool(segments_of(scene, copy))
+
+
+# --- Seeing the upper arch through the lower one ----------------------------------------------
+
+ALPHA_KEY = "omfs_opaque_alpha"   # on the faded arch: its opacity before
+
+
+def fade_lower(scene, on):
+    """The lower arch see-through (object colour's alpha only), or as it was."""
+    for obj in scene.objects:
+        if ALPHA_KEY in obj:   # also an arch faded before another was chosen
+            obj.color[3] = obj[ALPHA_KEY]
+            del obj[ALPHA_KEY]
+    lower = scene.omfs_occlusion.lower
+    if on and lower is not None:
+        lower[ALPHA_KEY] = lower.color[3]
+        lower.color[3] = params.SEG_LOWER_ALPHA
+
+
+def clear_view(context):
+    """For the choice of the cuts: overlap map off, springs hidden, lower arch see-through.
+    Returns what restore_view needs."""
+    from . import occlusion_seating
+    scene = context.scene
+    if scene.omfs_occlusion.show_map:
+        occlusion_seating.show_map(context, False)   # it colours the arches by vertex, without transparency
+    before = occlusion_seating.points_visible(scene), scene.omfs_segmental.lower_faded
+    occlusion_seating.set_map_shading(context, False)
+    occlusion_seating.set_points_hidden(scene, True)
+    scene.omfs_segmental.lower_faded = True
+    return before
+
+
+def restore_view(context, before):
+    from . import occlusion_seating
+    points, faded = before
+    occlusion_seating.set_points_hidden(context.scene, not points)
+    context.scene.omfs_segmental.lower_faded = faded
 
 
 # --- Drawing --------------------------------------------------------------------------------
@@ -846,7 +898,8 @@ def hovered(st, region, rv3d, mouse, move=None):
 class OMFS_OT_segmental_cuts(bpy.types.Operator):
     """Segmentaire : sur une copie de l'arcade du haut (le scan n'est jamais coupé), un trait médian palatin
     fixe et un trait proposé entre chaque dent (pointillés). Survolez un trait pour le voir, cliquez pour le
-    choisir (recliquez pour l'enlever). Les segments se numérotent de droite à gauche. Entrée ou Échap : fin"""
+    choisir (recliquez pour l'enlever). Les segments se numérotent de droite à gauche. L'arcade du bas devient
+    transparente pendant le choix. Entrée ou Échap : fin"""
     bl_idname = "omfs.segmental_cuts"
     bl_label = "Segmentaire : choisir les traits"
     bl_options = {'REGISTER', 'UNDO'}
@@ -874,6 +927,7 @@ class OMFS_OT_segmental_cuts(bpy.types.Operator):
         if not st['arch']['cuts']:
             self.report({'ERROR'}, "Aucun contact entre les dents trouvé")
             return {'CANCELLED'}
+        self.before = clear_view(context)
         self.prompt(st)
         context.window.cursor_modal_set('CROSSHAIR')
         context.window_manager.modal_handler_add(self)
@@ -888,6 +942,7 @@ class OMFS_OT_segmental_cuts(bpy.types.Operator):
         st = _state.get(self.copy.name)
         if st is not None:
             st['hover'] = None
+        restore_view(context, self.before)
         self.area.header_text_set(None)
         context.window.cursor_modal_restore()
         self.area.tag_redraw()
@@ -959,6 +1014,11 @@ class OMFS_SetupProperties(bpy.types.PropertyGroup):
 
 class OMFS_SegmentalSceneProperties(bpy.types.PropertyGroup):
     show: bpy.props.BoolProperty(name="Traits et segments dans la vue", default=True)
+    lower_faded: bpy.props.BoolProperty(
+        name="Arcade du bas transparente", default=False,
+        description="Voir les dents du haut à travers l'arcade du bas (affichage seulement). Se met et s'enlève "
+                    "tout seul pendant le choix des traits",
+        update=lambda self, context: fade_lower(self.id_data, self.lower_faded))
 
 
 classes = (OMFS_SetupCut, OMFS_SetupContact, OMFS_SetupProperties, OMFS_SegmentalSceneProperties, OMFS_OT_segmental_cuts,
