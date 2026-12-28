@@ -571,7 +571,7 @@ def world_box(obj):
 
 
 def check_volume(scene):
-    """Mark the parts that leave the build volume (with their supports): they turn red."""
+    """Mark the parts that leave the build volume (with their supports): they turn red, and so does the raft."""
     printer = printer_of(scene)
     if printer is None:
         return False
@@ -590,6 +590,12 @@ def check_volume(scene):
         colour = OUTSIDE_COLOUR if outside else roles.COLORS.get(part.omfs.role, roles.COLORS['GUIDE'])
         if max(abs(x - y) for x, y in zip(part.color, colour)) > 1e-3:      # colours are stored as 32-bit floats
             part.color = colour
+    for raft in of_kind(scene, 'RAFT'):       # PrusaSlicer drops a raft past the plate's edge without a word
+        co = np.array([v.co for v in raft.data.vertices])       # not world_box: its cache can miss a rebuilt mesh
+        colour = OUTSIDE_COLOUR if (co.min(axis=0) < low).any() or (co.max(axis=0) > high).any() else RAFT_COLOUR
+        if max(abs(x - y) for x, y in zip(raft.color, colour)) > 1e-3:
+            raft.color = colour
+            changed = True
     return changed
 
 

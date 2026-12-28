@@ -153,6 +153,8 @@ SLA support tree, island, pad; exposure / bottom layers; .sl1 and .goo formats.
 - **Base**: "Radeau" (surgeon, 2026-11-16): one rigid plate under every part, cured against the build plate,
   its top edge overhanging its foot (bevel) so a scraper slides under it; thickness, margin and bevel are
   settings. Or PrusaSlicer's pad per part, or none.
+  Red when it passes the plate's edge (surgeon, 2026-12-28): PrusaSlicer then leaves the whole raft out without
+  a word, and each support prints on its own small disc. The export isn't refused.
 - **Resin**: profiles as JSON; the two the surgeon prints with are shipped (read from their Lychee .goo
   headers), the favourite selected by default; the panel lists the values; "Modifier / nouvelle résine".
 - **Checks and export**: closed parts, inside the volume, supports up to date, tools found. Export slices at

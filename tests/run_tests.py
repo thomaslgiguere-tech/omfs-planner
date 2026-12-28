@@ -4187,6 +4187,14 @@ def test_print_scene_copies_and_checks():
     assert (np.linalg.norm(top[:, :2], axis=1) > np.linalg.norm(foot[:, :2], axis=1)).all(), "the top overhangs: bevelled edge"
     edges = np.sort(np.vstack((triangles[:, (0, 1)], triangles[:, (1, 2)], triangles[:, (2, 0)])), axis=1)
     assert (np.unique(edges, axis=0, return_counts=True)[1] == 2).all(), "raft closed"
+    half = print_scene.printer_of(plate)["height"] / 2
+    for gap, colour in ((1.0, print_scene.OUTSIDE_COLOUR), (5.0, print_scene.RAFT_COLOUR)):      # raft: 3 mm past the part
+        part.location.y += half - gap - print_scene.world_box(part)[1][1]
+        print_scene.update_raft(plate, force=True)
+        print_scene.check_volume(plate)
+        raft = print_scene.of_kind(plate, 'RAFT')[0]
+        assert not part.omfs_print.outside and np.allclose(raft.color, colour, atol=1e-3), f"raft colour, part {gap} mm from the edge"
+    part.location.y = 0.0
     plate.omfs_print.supports = False
 
     part.location.x = 200.0                                                      # off the plate
